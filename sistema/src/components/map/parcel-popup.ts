@@ -3,13 +3,28 @@
 // Leaflet no usa React.
 
 import { googleMapsUrl } from "@/lib/format";
+import type { ZoneRules } from "@/lib/types";
 import { formatArea, GEOCATASTRO_URL, REGIMES, titleCase, type Parcel } from "./catastro";
 import { DECREE_URL, zoneLabel, type ZoneInfo } from "./zoning";
+
+/** Lo principal de la ficha de la zona, para mostrar en una línea */
+export function rulesSummary(rules: ZoneRules | null | undefined): string | null {
+  if (!rules) return null;
+  const parts = [
+    rules.fos && `FOS ${rules.fos}`,
+    rules.fot && `FOT ${rules.fot}`,
+    rules.height && `Altura ${rules.height}`,
+    rules.front_setback && `Retiro frontal ${rules.front_setback}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
 
 export interface Inspection {
   point: { lat: number; lng: number };
   parcel: Parcel | null;
   zone: ZoneInfo | null;
+  /** Lo que el estudio anotó de esa zona (FOS, retiros…) */
+  rules: ZoneRules | null;
   /** Obras del estudio cargadas con ese padrón */
   projects: { id: string; name: string }[];
   /** Para crear una obra en ese padrón (null si no tiene permiso) */
@@ -42,7 +57,7 @@ function link(text: string, href: string, className: string, onOpen?: (href: str
   return a;
 }
 
-export function inspectionPopup(i: Inspection, open: (href: string) => void): HTMLElement {
+export function inspectionPopup(i: Inspection, open: (href: string) => void, onDetails: () => void): HTMLElement {
   const root = el("div", "grid gap-1 min-w-52 max-w-72 text-xs");
   root.dataset.testid = "padron-popup";
   const p = i.parcel;
@@ -77,6 +92,16 @@ export function inspectionPopup(i: Inspection, open: (href: string) => void): HT
     zone.append(el("span", "text-muted-foreground", "Fuera de la zonificación del Plan Local de Paysandú."));
   }
   root.append(zone);
+  const summary = rulesSummary(i.rules);
+  if (summary) root.append(el("div", "pl-4 text-muted-foreground", summary));
+
+  if (i.parcel || i.zone) {
+    const label = i.parcel && i.zone ? "Ficha de la zona y notas del padrón" : i.parcel ? "Notas del padrón" : "Ficha de la zona";
+    const details = el("button", "mt-1 w-fit cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90", label);
+    details.type = "button";
+    details.addEventListener("click", onDetails);
+    root.append(details);
+  }
 
   for (const project of i.projects) {
     const row = el("div", "mt-1");

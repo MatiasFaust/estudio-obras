@@ -420,4 +420,37 @@ export interface PermitFile {
 }
 
 export type PermitFileInput = Omit<PermitFile, "id" | "created_by" | "created_at" | "updated_at">;
+
+/** Ficha de una zona del Plan Local: lo que el estudio va anotando (FOS, alturas, retiros…). Todo texto libre */
+export interface ZoneRules {
+  /** Sigla de la zona (ZUC, SU4.1…); las de Casa Blanca llevan "CB-" adelante */
+  zone_key: string;
+  fos: string;
+  fot: string;
+  height: string;
+  front_setback: string;
+  side_setback: string;
+  rear_setback: string;
+  /** Fraccionamiento: frente y área mínimos */
+  min_lot: string;
+  uses: string;
+  notes: string;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ZoneRulesInput = Omit<ZoneRules, "zone_key" | "updated_by" | "created_at" | "updated_at">;
+
+/** Nota del estudio sobre un padrón de Catastro */
+export interface ParcelNote {
+  id: string;
+  /** Departamento-localidad-número (urbano, ej.: I-AA-3305) o departamento-R-número (rural) */
+  parcel_key: string;
+  body: string;
+  author_id: string | null;
+  author_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
 export type BudgetSettingsInput = Omit<BudgetSettings, "updated_at">;

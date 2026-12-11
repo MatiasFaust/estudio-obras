@@ -4,6 +4,7 @@ import { isLeaseActive, leaseLastDay } from "../dev";
 import { hasArq, isAdmin, isDevAdmin, isDevMember, isStaff } from "../permissions";
 import type {
   Activity, Budget, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
+  ZoneRulesInput,
 } from "../types";
 import { createBudgetDemoData, createDemoData, createDevDemoData, createPermitDemoData, DEMO_PROFILES, type DemoDB } from "./demo-seed";
 import { RepoError, type Repo } from "./repo";
@@ -74,6 +75,9 @@ function load(): DemoDB {
         db.permitFiles = createPermitDemoData();
         localStorage.setItem(DB_KEY, JSON.stringify(db));
       }
+      // ...y antes de las fichas de zonas y las notas de padrones
+      db.zoneRules ??= [];
+      db.parcelNotes ??= [];
       return db;
     }
   } catch {
@@ -200,6 +204,15 @@ function checkPermitFile(f: Partial<PermitFile>) {
   if ((f.office && !offices.includes(f.office)) || (f.task && !tasks.includes(f.task)) || (f.file_number?.length ?? 0) > 40 || (f.client_name?.length ?? 0) > 160) {
     throw new RepoError("Algún dato no cumple las validaciones.");
   }
+}
+
+/** Mismas validaciones que la base para las fichas de zonas */
+const ZONE_RULE_LIMITS: Record<keyof ZoneRulesInput, number> = {
+  fos: 200, fot: 200, height: 200, front_setback: 200, side_setback: 200, rear_setback: 200, min_lot: 200, uses: 2000, notes: 4000,
+};
+function checkZoneRules(zoneKey: string, input: ZoneRulesInput) {
+  const tooLong = (Object.keys(ZONE_RULE_LIMITS) as (keyof ZoneRulesInput)[]).some((k) => (input[k]?.length ?? 0) > ZONE_RULE_LIMITS[k]);
+  if (!/^[A-Z0-9 .-]{1,60}$/.test(zoneKey) || tooLong) throw new RepoError("Algún dato no cumple las validaciones.");
 }
 
 function requireDevAdmin(db: DemoDB): Profile {
@@ -783,6 +796,50 @@ export function createDemoRepo(): Repo {
       if (!isAdmin(user)) deny();
       if (!db.permitFiles.some((x) => x.id === id)) throw new RepoError("El expediente no existe.");
       db.permitFiles = db.permitFiles.filter((x) => x.id !== id);
+      save(db);
+    },
+
+    // ---------------- Mapa: fichas de zonas y notas de padrones ----------------
+    async listZoneRules() {
+      const db = load();
+      const user = requireUser(db);
+      return hasArq(user) ? [...db.zoneRules] : [];
+    },
+    async saveZoneRules(zoneKey, input) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isStaff(user)) deny();
+      checkZoneRules(zoneKey, input);
+      const existing = db.zoneRules.find((z) => z.zone_key === zoneKey);
+      if (existing) Object.assign(existing, input, { updated_by: user.id, updated_at: now() });
+      else db.zoneRules.push({ ...input, zone_key: zoneKey, updated_by: user.id, created_at: now(), updated_at: now() });
+      save(db);
+    },
+    async listParcelNotes(parcelKey) {
+      const db = load();
+      const user = requireUser(db);
+      if (!hasArq(user)) return [];
+      return db.parcelNotes
+        .filter((n) => n.parcel_key === parcelKey)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .map((n) => ({ ...n, author_name: db.profiles.find((p) => p.id === n.author_id)?.full_name ?? null }));
+    },
+    async createParcelNote(parcelKey, body) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isStaff(user)) deny();
+      const text = body.trim();
+      if (!/^[A-Z]-([A-Z]{2}|R)-\d{1,9}$/.test(parcelKey) || !text || text.length > 2000) throw new RepoError("Algún dato no cumple las validaciones.");
+      db.parcelNotes.push({ id: uid(), parcel_key: parcelKey, body, author_id: user.id, created_at: now(), updated_at: now() });
+      save(db);
+    },
+    async deleteParcelNote(id) {
+      const db = load();
+      const user = requireUser(db);
+      const note = db.parcelNotes.find((n) => n.id === id);
+      if (!note) throw new RepoError("La nota no existe.");
+      if (!isStaff(user) || (note.author_id !== user.id && !isAdmin(user))) deny();
+      db.parcelNotes = db.parcelNotes.filter((n) => n.id !== id);
       save(db);
     },
 

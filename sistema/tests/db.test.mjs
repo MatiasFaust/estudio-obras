@@ -259,6 +259,27 @@ const calc = (await as(ADMIN, `select calc_types, wage_value::float as w, iva_ra
 check(calc.calc_types[0].name === 'Reforma' && calc.w === 2200 && calc.iva === 22, 'calculadora: valores guardados en la plantilla (IVA 22% por defecto)');
 check(!!(await fails_(ADMIN, `update budget_settings set iva_rate = 150`)), 'calculadora: rechaza un IVA mayor a 100%');
 
+// Mapa: ficha de cada zona del Plan Local y notas de los padrones
+await as(ARQ, `insert into zone_rules (zone_key, fos, height, front_setback) values ('ZUC', '80 %', '9 m', '4 m')`);
+const zr = (await as(COLAB, `select fos, height, updated_by from zone_rules where zone_key = 'ZUC'`)).rows[0];
+check(zr && zr.fos === '80 %' && zr.updated_by === ARQ, 'zonas: el arquitecto completa la ficha y todos la ven');
+await as(ADMIN, `insert into zone_rules (zone_key, fos) values ('ZUC', '70 %') on conflict (zone_key) do update set fos = excluded.fos`);
+const zr2 = (await as(ARQ, `select fos, height, updated_by from zone_rules where zone_key = 'ZUC'`)).rows[0];
+check(zr2.fos === '70 %' && zr2.height === '9 m' && zr2.updated_by === ADMIN, 'zonas: se actualiza y queda quién la cambió');
+check(!!(await fails_(COLAB, `insert into zone_rules (zone_key, fos) values ('SU1', 'x')`)), 'zonas: el colaborador NO edita fichas');
+check(!!(await fails_(ARQ, `insert into zone_rules (zone_key) values ('zuc; drop')`)), 'zonas: la sigla tiene que ser como las del plan');
+check(!!(await fails_(ARQ, `update zone_rules set notes = repeat('x', 5000) where zone_key = 'ZUC'`)), 'zonas: rechaza textos demasiado largos');
+const pn = (await as(ARQ, `insert into parcel_notes (parcel_key, body) values ('I-AA-3305', 'Plaza: no edificable') returning id, author_id`)).rows[0];
+check(pn.author_id === ARQ, 'padrones: el arquitecto agrega una nota');
+check((await as(COLAB, `select body from parcel_notes where parcel_key = 'I-AA-3305'`)).rows.length === 1, 'padrones: el colaborador ve las notas');
+check(!!(await fails_(COLAB, `insert into parcel_notes (parcel_key, body) values ('I-AA-3305', 'x')`)), 'padrones: el colaborador NO agrega notas');
+check(!!(await fails_(ARQ, `insert into parcel_notes (parcel_key, body, author_id) values ('I-AA-3305', 'x', '${ADMIN}')`)), 'padrones: no se firma una nota como otro');
+check(!!(await fails_(ARQ, `insert into parcel_notes (parcel_key, body) values ('Paysandú 3305', 'x')`)), 'padrones: la clave del padrón tiene formato fijo');
+check(!!(await fails_(ARQ, `insert into parcel_notes (parcel_key, body) values ('I-R-12', '   ')`)), 'padrones: no acepta notas vacías');
+const adminPn = (await as(ADMIN, `insert into parcel_notes (parcel_key, body) values ('I-R-1000', 'Rural') returning id`)).rows[0].id;
+check((await as(ARQ, `delete from parcel_notes where id = '${adminPn}' returning id`)).rows.length === 0, 'padrones: el arquitecto NO borra notas ajenas');
+check((await as(ADMIN, `delete from parcel_notes where id = '${pn.id}' returning id`)).rows.length === 1, 'padrones: el administrador borra cualquier nota');
+
 // --- Estudio de desarrollo
 const DEVCOLAB = '00000000-0000-0000-0000-000000000004';
 await db.exec(`insert into auth.users (id, email) values ('${DEVCOLAB}', 'dev@rfm.uy')`);
@@ -291,6 +312,8 @@ check((await as(DEVCOLAB, `select id from dev_rent_payments`)).rows.length === 0
 check(!!(await fails_(DEVCOLAB, `insert into dev_properties (name) values ('Intruso')`)), 'colaborador de desarrollo NO crea propiedades');
 check((await as(DEVCOLAB, `select id from projects`)).rows.length === 0, 'usuario solo de desarrollo NO ve obras del estudio');
 check((await as(DEVCOLAB, `select id from notes`)).rows.length === 0, 'usuario solo de desarrollo NO ve notas ni ideas del estudio');
+check((await as(DEVCOLAB, `select zone_key from zone_rules`)).rows.length === 0 && (await as(DEVCOLAB, `select id from parcel_notes`)).rows.length === 0,
+  'usuario solo de desarrollo NO ve fichas de zonas ni notas de padrones');
 check((await as(ARQ, `select id from dev_properties`)).rows.length === 0, 'arquitecto sin acceso a desarrollo NO ve propiedades');
 
 await as(ADMIN, `update dev_leases set terminated_on = current_date - 1 where id = '${lease}'`);

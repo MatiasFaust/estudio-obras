@@ -1,7 +1,7 @@
 import type {
   Activity, Budget, BudgetInput, BudgetSettings, BudgetSettingsInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty, DevPropertyInput, DevRentPayment,
-  DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, Payment, PaymentInput, PermitFile, PermitFileInput, Profile,
-  Project, ProjectInput, Stage, StageInput,
+  DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput, PermitFile, PermitFileInput,
+  Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
 } from "../types";
 
 export interface ActivityQuery {
@@ -83,6 +83,14 @@ export interface Repo {
   createPermitFile(input: PermitFileInput): Promise<PermitFile>;
   updatePermitFile(id: string, input: Partial<PermitFileInput>): Promise<void>;
   deletePermitFile(id: string): Promise<void>;
+
+  // Mapa: fichas de las zonas del Plan Local y notas de los padrones (las ve el estudio de arquitectura;
+  // las escriben arquitectos y administradores)
+  listZoneRules(): Promise<ZoneRules[]>;
+  saveZoneRules(zoneKey: string, input: ZoneRulesInput): Promise<void>;
+  listParcelNotes(parcelKey: string): Promise<ParcelNote[]>;
+  createParcelNote(parcelKey: string, body: string): Promise<void>;
+  deleteParcelNote(id: string): Promise<void>;
 
   // Estudio de desarrollo. Propiedades: todo el equipo de desarrollo las ve.
   // Inquilinos, contratos y cobros: solo administradores de desarrollo.

@@ -31,6 +31,8 @@ export interface ProjectsMapProps {
   inspection?: Inspection | null;
   /** No se pudo cargar la zonificación */
   onZoningError?: () => void;
+  /** Botón "Ficha de la zona y notas del padrón" de la ventanita */
+  onInspectionDetails?: (inspection: Inspection) => void;
   className?: string;
 }
 
@@ -87,7 +89,7 @@ function popupContent(p: Project, client: Client | undefined, open: (href: strin
 }
 
 export default function ProjectsMap({
-  projects, clients, selectedId, onSelect, fitKey, onMapClick, overlays, inspection, onZoningError, className,
+  projects, clients, selectedId, onSelect, fitKey, onMapClick, overlays, inspection, onZoningError, onInspectionDetails, className,
 }: ProjectsMapProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -100,10 +102,12 @@ export default function ProjectsMap({
   const onSelectRef = useRef(onSelect);
   const onMapClickRef = useRef(onMapClick);
   const onZoningErrorRef = useRef(onZoningError);
+  const onDetailsRef = useRef(onInspectionDetails);
   useEffect(() => {
     onSelectRef.current = onSelect;
     onMapClickRef.current = onMapClick;
     onZoningErrorRef.current = onZoningError;
+    onDetailsRef.current = onInspectionDetails;
   });
 
   useEffect(() => {
@@ -182,7 +186,7 @@ export default function ProjectsMap({
     if (inspection.fit && bounds) map.fitBounds(bounds, { maxZoom: 18, padding: [60, 60] });
     const popup = L.popup({ closeButton: true, autoPanPadding: [40, 40], maxWidth: 300 })
       .setLatLng(inspection.point)
-      .setContent(inspectionPopup(inspection, (href) => router.push(href)))
+      .setContent(inspectionPopup(inspection, (href) => router.push(href), () => onDetailsRef.current?.(inspection)))
       .openOn(map);
     popup.on("remove", () => highlight?.remove());
     return () => {

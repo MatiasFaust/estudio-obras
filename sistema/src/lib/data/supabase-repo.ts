@@ -1,7 +1,8 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase/client";
 import type {
-  Activity, Budget, BudgetSettings, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, Payment, PermitFile, Profile, Project, Stage,
+  Activity, Budget, BudgetSettings, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile, Profile,
+  Project, Stage, ZoneRules,
 } from "../types";
 import { RepoError, type Repo } from "./repo";
 
@@ -256,6 +257,24 @@ export function createSupabaseRepo(): Repo {
       await run(sb.from("permit_files").delete().eq("id", id).select().single());
     },
 
+    // Mapa: fichas de zonas y notas de padrones
+    listZoneRules: async () => (await run(sb.from("zone_rules").select("*"))) as ZoneRules[],
+    async saveZoneRules(zoneKey, input) {
+      await run(sb.from("zone_rules").upsert({ zone_key: zoneKey, ...input }).select().single());
+    },
+    async listParcelNotes(parcelKey) {
+      const rows = (await run(
+        sb.from("parcel_notes").select("*, author:profiles(full_name)").eq("parcel_key", parcelKey).order("created_at"),
+      )) as (Omit<ParcelNote, "author_name"> & { author: { full_name: string } | null })[];
+      return rows.map(({ author, ...n }) => ({ ...n, author_name: author?.full_name ?? null }));
+    },
+    async createParcelNote(parcelKey, body) {
+      await run(sb.from("parcel_notes").insert({ parcel_key: parcelKey, body }).select().single());
+    },
+    async deleteParcelNote(id) {
+      await run(sb.from("parcel_notes").delete().eq("id", id).select().single());
+    },
+
     // Estudio de desarrollo (los numeric de PostgreSQL llegan como texto)
     listDevProperties: async () =>
       ((await run(sb.from("dev_properties").select("*").order("name"))) as DevProperty[]).map((p) => ({
@@ -317,7 +336,8 @@ export function createSupabaseRepo(): Repo {
 
     subscribe(onChange) {
       const tables = ["clients", "projects", "project_members", "project_stages", "notes", "activity_log", "project_finances", "payments",
-        "dev_properties", "dev_tenants", "dev_leases", "dev_rent_payments", "budgets", "budget_settings", "permit_files"];
+        "dev_properties", "dev_tenants", "dev_leases", "dev_rent_payments", "budgets", "budget_settings", "permit_files",
+        "zone_rules", "parcel_notes"];
       let channel = sb.channel("cambios-estudio");
       for (const table of tables) {
         channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, () => onChange(table));

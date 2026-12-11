@@ -14,9 +14,10 @@ import { parcelAt, zoneAt, type Parcel } from "@/components/map/catastro";
 import { LayersMenu, PadronSearch, ZoningLegend } from "@/components/map/catastro-panel";
 import { padronNumber } from "@/components/map/locate";
 import type { Inspection } from "@/components/map/parcel-popup";
+import { ParcelSheet } from "@/components/map/parcel-sheet";
 import type { MapOverlays } from "@/components/map/projects-map";
 import { STATUS, STATUS_GROUPS, type StatusGroup } from "@/lib/constants";
-import { useClients, useProjects, useSession } from "@/lib/data/hooks";
+import { useClients, useProjects, useSession, useZoneRules } from "@/lib/data/hooks";
 import { matches } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import type { Project } from "@/lib/types";
@@ -90,6 +91,9 @@ export default function MapPage() {
   const [searching, setSearching] = useState(false);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [inspecting, setInspecting] = useState(false);
+  /** La pestaña con la ficha de la zona y las notas del padrón */
+  const [details, setDetails] = useState<Inspection | null>(null);
+  const zoneRules = useZoneRules();
   const lastClick = useRef(0);
 
   /** Arma la ventanita de un padrón (buscado) o de un punto (tocado) */
@@ -105,7 +109,8 @@ export default function MapPage() {
       const addHref = can.manageProjects(profile)
         ? `/obras/nueva?lat=${point.lat.toFixed(6)}&lng=${point.lng.toFixed(6)}${parcel ? `&padron=${parcel.padron}` : ""}`
         : null;
-      setInspection({ point, parcel, zone, projects: projectsOn(parcel, projects.data ?? []), addHref, key: id, fit });
+      const rules = zone ? zoneRules.data?.find((r) => r.zone_key === zone.key) ?? null : null;
+      setInspection({ point, parcel, zone, rules, projects: projectsOn(parcel, projects.data ?? []), addHref, key: id, fit });
     } catch {
       if (id === lastClick.current) toast.error("No se pudo consultar Catastro. Probá de nuevo en un rato.");
     } finally {
@@ -221,8 +226,10 @@ export default function MapPage() {
           overlays={overlays}
           inspection={inspection}
           onZoningError={() => toast.error("No se pudo cargar la zonificación. Probá de nuevo en un rato.")}
+          onInspectionDetails={setDetails}
           className="h-full w-full"
         />
+        <ParcelSheet inspection={details} onClose={() => setDetails(null)} />
         {!adding && (
           <div className="absolute top-3 left-3 z-[510] grid justify-items-start gap-2">
             <div className="flex gap-2">

@@ -32,6 +32,9 @@ export interface Parcel {
   kind: ParcelKind;
   padron: number;
   department: string;
+  /** Códigos de Catastro: departamento (una letra) y localidad (dos letras, solo urbanos) */
+  departmentCode: string;
+  localityCode: string | null;
   /** Localidad catastral (solo urbanos), ej.: "PAYSANDU CHACRAS" */
   locality: string | null;
   block: number | null;
@@ -69,21 +72,29 @@ interface Extent { extent?: { xmin: number; ymin: number; xmax: number; ymax: nu
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
+const letters = (v: unknown) => String(v ?? "").replace(/[^A-Z]/g, "");
+
 function toParcel(kind: ParcelKind, a: Attrs, where: string): Parcel {
-  const department = String(a.CODDEPTO ?? "");
+  const departmentCode = letters(a.CODDEPTO);
   if (kind === "urbano") {
     return {
-      kind, padron: Number(a.PADRON), department: departmentName(department), locality: text(a.NOMLOCCAT),
-      block: num(a.NUMMANCAT), folder: text(a.NUMCARCAT), area: num(a["EXT.SDE.MEF_DNC_Padrones_Urb.AREA"]),
+      kind, padron: Number(a.PADRON), department: departmentName(departmentCode), departmentCode, localityCode: letters(a.CODLOCCAT),
+      locality: text(a.NOMLOCCAT), block: num(a.NUMMANCAT), folder: text(a.NUMCARCAT), area: num(a["EXT.SDE.MEF_DNC_Padrones_Urb.AREA"]),
       regime: text(a.REGIMEN), section: null, where, bounds: null,
     };
   }
   const ha = num(a.AREAHA) ?? 0;
   const m2 = num(a.AREAMC) ?? 0;
   return {
-    kind, padron: Number(a.PADRON), department: departmentName(department), locality: null, block: null, folder: null,
-    area: ha || m2 ? ha * 10_000 + m2 : null, regime: null, section: num(a.SECCAT), where, bounds: null,
+    kind, padron: Number(a.PADRON), department: departmentName(departmentCode), departmentCode, localityCode: null,
+    locality: null, block: null, folder: null, area: ha || m2 ? ha * 10_000 + m2 : null, regime: null, section: num(a.SECCAT), where, bounds: null,
   };
+}
+
+/** Clave de las notas de un padrón (parcel_notes): "I-AA-3305" (urbano) o "I-R-1234" (rural); null si faltan datos */
+export function parcelKey(p: Parcel): string | null {
+  const key = `${p.departmentCode}-${p.kind === "urbano" ? p.localityCode : "R"}-${p.padron}`;
+  return /^[A-Z]-([A-Z]{2}|R)-\d{1,9}$/.test(key) ? key : null;
 }
 
 async function extent(layer: number, where: string): Promise<Parcel["bounds"]> {
@@ -123,7 +134,6 @@ export async function parcelAt(lat: number, lng: number): Promise<Parcel | null>
     const data = await arcgis<Query>(`${CATASTRO_SERVICE}/${urban ? LAYERS.urban : LAYERS.rural}/query`, { ...point, outFields: urban ? URBAN_FIELDS : RURAL_FIELDS });
     const a = data.features?.[0]?.attributes;
     if (!a) continue;
-    const letters = (v: unknown) => String(v ?? "").replace(/[^A-Z]/g, "");
     const dept = letters(a.CODDEPTO);
     const where = urban
       ? `CODDEPTO='${dept}' AND CODLOCCAT='${letters(a.CODLOCCAT)}' AND PADRON=${Number(a.PADRON)}`

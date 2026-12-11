@@ -69,6 +69,22 @@ export function usePermitFiles(enabled: boolean) {
   return useQuery({ queryKey: ["permit_files"], queryFn: () => repo.listPermitFiles(), enabled });
 }
 
+// ---- Mapa: fichas de zonas del Plan Local y notas de padrones ----
+
+export function useZoneRules() {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["zone_rules"], queryFn: () => repo.listZoneRules() });
+}
+
+export function useParcelNotes(parcelKey: string | null) {
+  const repo = useRepo();
+  return useQuery({
+    queryKey: ["parcel_notes", parcelKey],
+    queryFn: () => repo.listParcelNotes(parcelKey!),
+    enabled: !!parcelKey,
+  });
+}
+
 // ---- Estudio de desarrollo (los datos de administración se piden solo si corresponde) ----
 
 export function useDevProperties() {

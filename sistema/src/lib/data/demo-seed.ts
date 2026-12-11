@@ -1,5 +1,6 @@
 import type {
-  Activity, Budget, BudgetSettings, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, Payment, PermitFile, Profile, Project, ProjectStatus, ProjectType, Stage,
+  Activity, Budget, BudgetSettings, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote, Payment, PermitFile,
+  Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
 } from "../types";
 
 // DATOS FICTICIOS para el modo demostración. Ninguna persona, cliente u obra es real.
@@ -21,6 +22,9 @@ export interface DemoDB {
   budgets: Budget[];
   budgetSettings: BudgetSettings;
   permitFiles: PermitFile[];
+  zoneRules: ZoneRules[];
+  /** Sin author_name: se completa al listar */
+  parcelNotes: Omit<ParcelNote, "author_name">[];
 }
 
 /** Expedientes ficticios: uno armado desde el presupuesto 2094 y uno viejo cargado a mano */
@@ -296,6 +300,8 @@ export function createDemoData(): DemoDB {
     ...createDevDemoData(),
     ...createBudgetDemoData(),
     permitFiles: createPermitDemoData(),
+    zoneRules: [],
+    parcelNotes: [],
   };
 }
 

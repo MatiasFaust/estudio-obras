@@ -7,6 +7,8 @@ export const PLAN_NAME = "Plan Local de Paysandú (Decreto 7719/018)";
 export const DECREE_URL = "https://sit.mvot.gub.uy/docs/instrumentos/5185/PLPaysandu.pdf";
 
 export interface ZoneInfo {
+  /** Clave de su ficha en la base (zone_rules): la sigla, y "CB-" adelante en Casa Blanca */
+  key: string;
   /** Como figura en el plano, ej.: "ZUC" */
   code: string;
   name: string;
@@ -16,7 +18,7 @@ export interface ZoneInfo {
   group: "urbana" | "suburbana" | "casa-blanca" | "otras";
 }
 
-type Def = Omit<ZoneInfo, "code">;
+type Def = Omit<ZoneInfo, "code" | "key">;
 const z = (name: string, article: string | null, color: string, group: ZoneInfo["group"]): Def => ({ name, article, color, group });
 
 /** Por código, tal como lo devuelve el servicio */
@@ -74,15 +76,20 @@ const CASA_BLANCA_LAT = -32.385;
 /** Algunos nombres largos llegan con los acentos rotos: se reconocen por el comienzo */
 const LONG_NAMES = ["PARQUE LINEAL", "PARQUE MUNICIPAL", "PROYECTO PARQUE URBANO", "PREDIO EXPROPIADO", "SECTOR INDUSTRIAL"];
 
+/** Clave válida para la base: mayúsculas, números, espacios, puntos y guiones (hasta 60) */
+const toKey = (s: string) => s.normalize("NFD").replace(/[^A-Z0-9 .-]/g, "").slice(0, 60).trim() || "ZONA";
+
 /** Datos de una zona a partir del nombre que trae el servicio y de dónde queda (latitud) */
 export function zoneInfo(rawCode: string, lat: number): ZoneInfo {
   const raw = rawCode.trim().toUpperCase();
   const code = LONG_NAMES.find((n) => raw.startsWith(n)) ?? raw;
-  const def = (lat < CASA_BLANCA_LAT ? CASA_BLANCA[code] : undefined) ?? ZONES[code] ?? CASA_BLANCA[code];
+  const cb = lat < CASA_BLANCA_LAT ? CASA_BLANCA[code] : undefined;
+  const def = cb ?? ZONES[code] ?? CASA_BLANCA[code];
   const shown = LONG_NAMES.includes(code) ? "" : code;
+  const key = toKey((def?.group === "casa-blanca" ? "CB-" : "") + code);
   return def
-    ? { code: shown, ...def }
-    : { code: shown || raw, name: raw, article: null, color: "#9ca3af", group: "otras" };
+    ? { key, code: shown, ...def }
+    : { key, code: shown || raw, name: raw, article: null, color: "#9ca3af", group: "otras" };
 }
 
 /** Texto corto para mostrar: "ZUC · Zona Urbana Central" */
@@ -90,6 +97,6 @@ export const zoneLabel = (zone: ZoneInfo) => (zone.code ? `${zone.code} · ${zon
 
 /** Referencias del plano, en orden: urbanas, suburbanas, Casa Blanca y otras */
 export const ZONE_LEGEND: ZoneInfo[] = [
-  ...Object.entries(ZONES).map(([code, d]) => ({ code: LONG_NAMES.includes(code) ? "" : code, ...d })),
-  ...Object.entries(CASA_BLANCA).map(([code, d]) => ({ code, ...d })),
+  ...Object.entries(ZONES).map(([code, d]) => ({ key: toKey(code), code: LONG_NAMES.includes(code) ? "" : code, ...d })),
+  ...Object.entries(CASA_BLANCA).map(([code, d]) => ({ key: toKey(`CB-${code}`), code, ...d })),
 ].sort((a, b) => ["urbana", "suburbana", "casa-blanca", "otras"].indexOf(a.group) - ["urbana", "suburbana", "casa-blanca", "otras"].indexOf(b.group));

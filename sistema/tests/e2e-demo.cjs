@@ -894,6 +894,43 @@ async function logout(page) {
   check(!(await page.$('form[aria-label="Buscar padrón"]')), 'mapa: el buscador se cierra para no tapar el resultado');
   await page.screenshot({ path: path.join(OUT, 's2b-mapa-padron.png') });
 
+  // Pestaña con la ficha de la zona (la completa el estudio) y las notas del padrón
+  await clickText(page, '[data-testid="padron-popup"] button', 'Ficha de la zona y notas del padrón');
+  await page.waitForSelector('[aria-label="Ficha de la zona"]', { timeout: 5000 });
+  const sheetText = () => page.$eval('[aria-label="Ficha del padrón y su zona"]', (e) => e.textContent).catch(() => '');
+  check((await sheetText()).includes('Padrón 1') && (await sheetText()).includes('Todavía no se anotó nada de esta zona'), 'mapa: la pestaña del padrón abre con la ficha vacía de la zona');
+  await clickText(page, '[aria-label="Ficha de la zona"] button', 'Completar');
+  await page.waitForSelector('#zr-fos', { timeout: 5000 });
+  await page.type('#zr-fos', '60 %');
+  await page.type('#zr-front_setback', '4 m');
+  await page.type('#zr-uses', 'Vivienda y comercio (dato de prueba)');
+  await clickText(page, 'form[aria-label="Editar la ficha de la zona"] button[type=submit]', 'Guardar ficha');
+  await page.waitForFunction(() => !document.querySelector('form[aria-label="Editar la ficha de la zona"]'), { timeout: 8000 }).catch(() => {});
+  await sleep(500);
+  const zoneSheet = await page.$eval('[aria-label="Ficha de la zona"]', (e) => e.textContent).catch(() => '');
+  const savedRules = (await demoDb()).zoneRules?.find((z) => z.zone_key === 'ZUC');
+  check(zoneSheet.includes('60 %') && zoneSheet.includes('Retiro frontal') && zoneSheet.includes('por Laura Méndez') && savedRules?.fos === '60 %',
+    'mapa: se completa la ficha de la zona (FOS, retiros, usos) y queda quién la cargó');
+  await page.type('[aria-label="Nueva nota del padrón"]', 'Nota de prueba E2E: consultar retiros');
+  await clickText(page, 'form[aria-label="Agregar nota al padrón"] button', 'Agregar nota');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Notas del padrón"]')?.textContent.includes('Nota de prueba E2E'), { timeout: 8000 }).catch(() => {});
+  const notesText = await page.$eval('[aria-label="Notas del padrón"]', (e) => e.textContent).catch(() => '');
+  const savedNote = (await demoDb()).parcelNotes?.find((n) => n.body.startsWith('Nota de prueba E2E'));
+  check(notesText.includes('Nota de prueba E2E') && notesText.includes('Laura Méndez') && savedNote?.parcel_key === 'I-AA-1', 'mapa: se agregan notas al padrón');
+  await page.click('[aria-label="Notas del padrón"] button[aria-label="Borrar la nota"]');
+  await page.waitForFunction(() => !document.querySelector('[aria-label="Notas del padrón"]')?.textContent.includes('Nota de prueba E2E'), { timeout: 8000 }).catch(() => {});
+  check(!(await page.$eval('[aria-label="Notas del padrón"]', (e) => e.textContent)).includes('Nota de prueba E2E'), 'mapa: se borran las notas propias');
+  await page.screenshot({ path: path.join(OUT, 's2c-mapa-ficha.png') });
+  await page.keyboard.press('Escape');
+  await sleep(600);
+  // La ventanita del padrón ya muestra lo principal de la ficha
+  await clickText(page, 'button', 'Buscar padrón');
+  await page.waitForSelector('input[aria-label="Número de padrón"]', { timeout: 5000 });
+  await page.type('input[aria-label="Número de padrón"]', '1');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-testid="padron-popup"]')?.textContent.includes('FOS 60 %'), { timeout: 10000 }).catch(() => {});
+  check((await popupText()).includes('FOS 60 % · Retiro frontal 4 m'), 'mapa: la ventanita muestra el FOS y los retiros de la zona');
+
   await layerItem('Zonificación');
   const zoning = await page.evaluate(() => ({
     paths: document.querySelectorAll('.leaflet-overlay-pane path').length,
