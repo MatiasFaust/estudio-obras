@@ -28,9 +28,12 @@ const DEPT_OPTIONS = DEPARTMENTS.map((d) => ({ value: d, label: d }));
 export function ProjectForm({
   project,
   initialPoint,
+  initialPadron,
 }: {
   project?: Project;
   initialPoint?: { lat: number; lng: number } | null;
+  /** Al crear la obra desde un padrón del mapa */
+  initialPadron?: string | null;
 }) {
   const router = useRouter();
   const repo = useRepo();
@@ -54,7 +57,7 @@ export function ProjectForm({
       address: project?.address ?? "",
       locality: project?.locality ?? "Paysandú",
       department: project?.department ?? "Paysandú",
-      padron: project?.padron ?? "",
+      padron: project?.padron ?? initialPadron ?? "",
       lat: point?.lat ?? null,
       lng: point?.lng ?? null,
       project_type: project?.project_type ?? "vivienda",

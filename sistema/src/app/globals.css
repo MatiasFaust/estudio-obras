@@ -179,6 +179,25 @@
   border-color: var(--primary);
   border-width: 4px;
 }
+/* La foto aérea va con sus colores (el mapa común va en grises, e invertido en modo oscuro) */
+.map-aerial .leaflet-tile-pane,
+.dark .map-aerial .leaflet-tile-pane {
+  filter: none;
+}
+/* Siglas de la zonificación (ZUC, SU3…) encima de cada zona */
+.leaflet-tooltip.zone-code {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  color: #111827;
+  font-size: 11px;
+  font-weight: 700;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff;
+}
+.map-far .leaflet-tooltip.zone-code {
+  display: none;
+}
 
 /* ---------- Editor de notas (Tiptap) ---------- */
 .rich-text {

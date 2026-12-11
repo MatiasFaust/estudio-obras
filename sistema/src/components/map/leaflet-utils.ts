@@ -3,10 +3,12 @@ import L from "leaflet";
 export const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
-export function createMap(el: HTMLElement, center: [number, number], zoom: number): L.Map {
+export const osmLayer = () => L.tileLayer(OSM_TILES, { maxZoom: 19, attribution: OSM_ATTRIBUTION });
+
+export function createMap(el: HTMLElement, center: [number, number], zoom: number, base: L.Layer = osmLayer()): L.Map {
   const map = L.map(el, { zoomControl: false, attributionControl: true }).setView(center, zoom);
   L.control.zoom({ position: "bottomright" }).addTo(map);
-  L.tileLayer(OSM_TILES, { maxZoom: 19, attribution: OSM_ATTRIBUTION }).addTo(map);
+  base.addTo(map);
   return map;
 }
 

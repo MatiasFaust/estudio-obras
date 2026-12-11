@@ -16,11 +16,13 @@ function NewProject() {
   const lat = Number(params.get("lat"));
   const lng = Number(params.get("lng"));
   const point = params.get("lat") && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  // Desde un padrón del mapa (Catastro): solo el número
+  const padron = params.get("padron")?.match(/^\d{1,9}$/)?.[0] ?? null;
 
   if (!can.manageProjects(profile)) {
     return <EmptyState icon={Lock} title="Sin permiso" description="Solo arquitectos y administradores pueden crear obras." />;
   }
-  return <ProjectForm initialPoint={point} />;
+  return <ProjectForm initialPoint={point} initialPadron={padron} />;
 }
 
 export default function NewProjectPage() {

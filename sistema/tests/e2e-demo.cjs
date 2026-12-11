@@ -845,6 +845,88 @@ async function logout(page) {
   check(ideCalls.every((c) => !/client|cliente|nombre/i.test(c)), 'ubicar: al servicio solo se le manda padrón y dirección');
   page.off('request', fakeIde);
   await page.setRequestInterception(false);
+
+  // --- Mapa: buscador de padrones (Catastro), padrones, zonificación y foto aérea. Se simulan los servicios del Estado
+  const sitCalls = [];
+  let aerialTiles = 0;
+  // Imagen transparente de 1 píxel: los servicios de mapas devuelven imágenes
+  const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=', 'base64');
+  const parcelAttrs = { PADRON: 1, CODDEPTO: 'I', NOMLOCCAT: 'PAYSANDU', CODLOCCAT: 'AA', NUMMANCAT: 170, NUMCARCAT: '41', REGIMEN: 'PC', 'EXT.SDE.MEF_DNC_Padrones_Urb.AREA': 5415 };
+  const fakeSit = (req) => {
+    const url = new URL(req.url());
+    if (url.hostname === 'mapas.ide.uy') { aerialTiles++; return req.respond({ status: 200, contentType: 'image/png', body: PNG1 }); }
+    if (url.hostname !== 'sit.mvot.gub.uy') return req.continue();
+    sitCalls.push(decodeURIComponent(url.pathname + url.search));
+    if (url.pathname.endsWith('/export')) return req.respond({ status: 200, contentType: 'image/png', body: PNG1 });
+    const json = (body) => req.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+    const p = url.searchParams;
+    if (p.get('returnDistinctValues')) return json({ features: [{ attributes: { CODLOCCAT: 'AA', NOMLOCCAT: 'PAYSANDU' } }, { attributes: { CODLOCCAT: 'AO', NOMLOCCAT: 'PAYSANDU CHACRAS' } }] });
+    if (p.get('returnExtentOnly')) return json({ extent: { xmin: -58.0813, ymin: -32.3175, xmax: -58.0802, ymax: -32.3168 } });
+    const urban = url.pathname.includes('/MapServer/3/');
+    if (urban && (p.get('geometry') || /CODLOCCAT='AA' AND PADRON=1$/.test(p.get('where') || ''))) return json({ features: [{ attributes: parcelAttrs }] });
+    return json({ features: [] });
+  };
+  const popupText = () => page.$eval('[data-testid="padron-popup"]', (e) => e.textContent).catch(() => '');
+  const layerItem = async (label) => {
+    await clickText(page, 'button', 'Capas');
+    await page.waitForSelector('[role=menuitemcheckbox]', { timeout: 5000 });
+    await clickText(page, '[role=menuitemcheckbox]', label);
+    await page.keyboard.press('Escape');
+    await sleep(800);
+  };
+  await page.evaluate(() => localStorage.removeItem('mapa-obras-capas'));
+  await page.setRequestInterception(true);
+  page.on('request', fakeSit);
+  await page.goto(`${BASE}/mapa`, { waitUntil: 'networkidle2' });
+  await sleep(1500);
+  await clickText(page, 'button', 'Buscar padrón');
+  await page.waitForSelector('input[aria-label="Número de padrón"]', { timeout: 5000 });
+  await page.type('input[aria-label="Número de padrón"]', '1');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('[data-testid="padron-popup"]', { timeout: 10000 }).catch(() => {});
+  await sleep(800);
+  let pop = await popupText();
+  check(pop.includes('Padrón 1') && pop.includes('Manzana 170') && pop.includes('5.415 m²') && pop.includes('Propiedad común'), 'mapa: busca un padrón como en geoCatastro');
+  check(pop.includes('ZUC · Zona Urbana Central') && pop.includes('art. 23'), 'mapa: dice la zona del Plan Local del padrón');
+  check(pop.includes('Obra del estudio: Vivienda Acosta'), 'mapa: avisa si el estudio tiene una obra en ese padrón');
+  check(sitCalls.some((c) => c.includes('/export') && c.includes("PADRON=1") && c.includes('definitionExpression')), 'mapa: resalta el padrón encontrado');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('mapa-obras-capas') || '{}').parcels === true), 'mapa: al buscar se prenden los padrones');
+  check(!(await page.$('form[aria-label="Buscar padrón"]')), 'mapa: el buscador se cierra para no tapar el resultado');
+  await page.screenshot({ path: path.join(OUT, 's2b-mapa-padron.png') });
+
+  await layerItem('Zonificación');
+  const zoning = await page.evaluate(() => ({
+    paths: document.querySelectorAll('.leaflet-overlay-pane path').length,
+    labels: [...document.querySelectorAll('.zone-code')].map((e) => e.textContent),
+  }));
+  check(zoning.paths >= 40 && zoning.labels.includes('ZUC'), `mapa: dibuja la zonificación con sus siglas (${zoning.paths} zonas)`);
+  check(!sitCalls.some((c) => c.includes('ORDENAMIENTO')), 'mapa: la zonificación sale de la copia guardada (el servicio es lento)');
+  await clickText(page, 'button', 'Referencias');
+  await sleep(400);
+  const legend = await page.$eval('[aria-label="Referencias de la zonificación"]', (e) => e.textContent).catch(() => '');
+  check(legend.includes('ZUC') && legend.includes('Zona Urbana Central') && legend.includes('SU3') && legend.includes('Casa Blanca'), 'mapa: referencias de la zonificación');
+
+  await layerItem('Foto aérea');
+  check(await page.$eval('.leaflet-container', (e) => e.classList.contains('map-aerial')) && aerialTiles > 0, 'mapa: foto aérea a color');
+
+  // Tocar el mapa: padrón y zona del punto
+  const box = await page.$eval('.leaflet-container', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  const callsBeforeClick = sitCalls.length;
+  await page.mouse.click(box.x + box.w * 0.75, box.y + box.h * 0.8);
+  await page.waitForSelector('[data-testid="padron-popup"]', { timeout: 10000 }).catch(() => {});
+  await sleep(1200);
+  check(sitCalls.slice(callsBeforeClick).some((c) => c.includes('geometry=')) && (await popupText()).includes('Padrón 1'), 'mapa: al tocar el mapa muestra el padrón de ese punto');
+  check(sitCalls.every((c) => !/Acosta|Familia|cliente|client_/i.test(c)), 'mapa: a Catastro solo se le manda padrón, localidad o un punto');
+
+  // Crear una obra en ese padrón
+  await clickText(page, '[data-testid="padron-popup"] a', 'Obra en este padrón');
+  await page.waitForFunction(() => location.pathname === '/obras/nueva', { timeout: 8000 }).catch(() => {});
+  await sleep(1200);
+  check((await page.$eval('#p-padron', (e) => e.value).catch(() => '')) === '1' && (await page.$eval('main', (e) => e.textContent)).includes('Quitar'), 'mapa: la obra nueva viene con el padrón y el punto');
+  await page.evaluate(() => localStorage.removeItem('mapa-obras-capas'));
+  page.off('request', fakeSit);
+  await page.setRequestInterception(false);
+
   // La dirección vieja dentro de la obra lleva al editor nuevo
   await page.goto(`${BASE}/obras/p1/presupuestos/b1`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => location.pathname === '/pagos/b1', { timeout: 10000 }).catch(() => {});

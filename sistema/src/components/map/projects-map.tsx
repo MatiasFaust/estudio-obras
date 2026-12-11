@@ -6,7 +6,16 @@ import { useEffect, useRef } from "react";
 import { PAYSANDU_CENTER, PROJECT_TYPES, STATUS, statusColor } from "@/lib/constants";
 import { googleMapsUrl } from "@/lib/format";
 import type { Client, Project } from "@/lib/types";
-import { createMap, pinIcon } from "./leaflet-utils";
+import { aerialLayer, parcelHighlightLayer, parcelsLayer, zoningLayer } from "./catastro-layers";
+import { createMap, osmLayer, pinIcon } from "./leaflet-utils";
+import { inspectionPopup, type Inspection } from "./parcel-popup";
+
+/** Capas que se prenden y apagan arriba del mapa */
+export interface MapOverlays {
+  aerial: boolean;
+  parcels: boolean;
+  zoning: boolean;
+}
 
 export interface ProjectsMapProps {
   projects: Project[];
@@ -17,8 +26,16 @@ export interface ProjectsMapProps {
   fitKey?: string;
   /** Clic en un punto vacío del mapa */
   onMapClick?: (point: { lat: number; lng: number }) => void;
+  overlays?: MapOverlays;
+  /** Padrón buscado o tocado: se resalta y se abre su ventanita */
+  inspection?: Inspection | null;
+  /** No se pudo cargar la zonificación */
+  onZoningError?: () => void;
   className?: string;
 }
+
+/** Debajo de este zoom no se muestran las siglas de las zonas (se amontonan) */
+const ZONE_LABELS_FROM = 13;
 
 function popupContent(p: Project, client: Client | undefined, open: (href: string) => void): HTMLElement {
   const root = document.createElement("div");
@@ -69,22 +86,36 @@ function popupContent(p: Project, client: Client | undefined, open: (href: strin
   return root;
 }
 
-export default function ProjectsMap({ projects, clients, selectedId, onSelect, fitKey, onMapClick, className }: ProjectsMapProps) {
+export default function ProjectsMap({
+  projects, clients, selectedId, onSelect, fitKey, onMapClick, overlays, inspection, onZoningError, className,
+}: ProjectsMapProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const markers = useRef(new Map<string, L.Marker>());
+  const osm = useRef<L.TileLayer | null>(null);
+  const aerial = useRef<L.TileLayer | null>(null);
+  const zoning = useRef<L.GeoJSON | null>(null);
   const router = useRouter();
   const onSelectRef = useRef(onSelect);
   const onMapClickRef = useRef(onMapClick);
+  const onZoningErrorRef = useRef(onZoningError);
   useEffect(() => {
     onSelectRef.current = onSelect;
     onMapClickRef.current = onMapClick;
+    onZoningErrorRef.current = onZoningError;
   });
 
   useEffect(() => {
     if (!el.current) return;
-    const map = createMap(el.current, PAYSANDU_CENTER, 14);
+    osm.current = osmLayer();
+    const map = createMap(el.current, PAYSANDU_CENTER, 14, osm.current);
+    // Padrones encima de la zonificación, y el padrón elegido encima de todo (debajo de los marcadores)
+    map.createPane("parcels").style.zIndex = "410";
+    map.createPane("parcel-highlight").style.zIndex = "420";
+    const zoomClass = () => el.current?.classList.toggle("map-far", map.getZoom() < ZONE_LABELS_FROM);
+    zoomClass();
+    map.on("zoomend", zoomClass);
     map.on("click", (e: L.LeafletMouseEvent) => onMapClickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapRef.current = map;
     layerRef.current = L.layerGroup().addTo(map);
@@ -94,8 +125,71 @@ export default function ProjectsMap({ projects, clients, selectedId, onSelect, f
       ro.disconnect();
       map.remove();
       mapRef.current = null;
+      aerial.current = null;
+      zoning.current = null;
     };
   }, []);
+
+  // Mapa o foto aérea
+  const showAerial = !!overlays?.aerial;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !osm.current) return;
+    el.current?.classList.toggle("map-aerial", showAerial);
+    if (showAerial) {
+      aerial.current ??= aerialLayer();
+      aerial.current.addTo(map);
+      osm.current.remove();
+    } else {
+      osm.current.addTo(map);
+      aerial.current?.remove();
+    }
+  }, [showAerial]);
+
+  // Padrones (cambian de color sobre la foto aérea)
+  const showParcels = !!overlays?.parcels;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !showParcels) return;
+    const layer = parcelsLayer(showAerial, "parcels").addTo(map);
+    return () => {
+      layer.remove();
+    };
+  }, [showParcels, showAerial]);
+
+  // Zonificación del Plan Local (se pide una sola vez)
+  const showZoning = !!overlays?.zoning;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !showZoning) return;
+    zoning.current ??= zoningLayer(() => {
+      zoning.current?.remove();
+      zoning.current = null;
+      onZoningErrorRef.current?.();
+    });
+    const layer = zoning.current.addTo(map);
+    return () => {
+      layer.remove();
+    };
+  }, [showZoning]);
+
+  // Padrón buscado o tocado
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !inspection) return;
+    const highlight = inspection.parcel ? parcelHighlightLayer(inspection.parcel, "parcel-highlight").addTo(map) : null;
+    const bounds = inspection.parcel?.bounds;
+    if (inspection.fit && bounds) map.fitBounds(bounds, { maxZoom: 18, padding: [60, 60] });
+    const popup = L.popup({ closeButton: true, autoPanPadding: [40, 40], maxWidth: 300 })
+      .setLatLng(inspection.point)
+      .setContent(inspectionPopup(inspection, (href) => router.push(href)))
+      .openOn(map);
+    popup.on("remove", () => highlight?.remove());
+    return () => {
+      popup.remove();
+      highlight?.remove();
+    };
+  }, [inspection, router]);
 
   // Marcadores
   useEffect(() => {

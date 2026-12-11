@@ -1,21 +1,78 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { MapPinOff, MapPinPlus, Search, X } from "lucide-react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Landmark, MapPinOff, MapPinPlus, Search, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ProgressBar } from "@/components/common/progress-bar";
 import { StatusDot } from "@/components/common/status-badge";
 import { ProjectsMap } from "@/components/map";
+import { parcelAt, zoneAt, type Parcel } from "@/components/map/catastro";
+import { LayersMenu, PadronSearch, ZoningLegend } from "@/components/map/catastro-panel";
+import { padronNumber } from "@/components/map/locate";
+import type { Inspection } from "@/components/map/parcel-popup";
+import type { MapOverlays } from "@/components/map/projects-map";
 import { STATUS, STATUS_GROUPS, type StatusGroup } from "@/lib/constants";
 import { useClients, useProjects, useSession } from "@/lib/data/hooks";
 import { matches } from "@/lib/format";
 import { can } from "@/lib/permissions";
+import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const GROUPS: StatusGroup[] = ["activa", "planificacion", "pausada", "finalizada"];
+
+/** Las capas elegidas se recuerdan en esta computadora (si el navegador no deja guardar, hasta cerrar la página) */
+const LAYERS_KEY = "mapa-obras-capas";
+const layerListeners = new Set<() => void>();
+let layersInMemory: string | null = null;
+
+function readLayers(): string | null {
+  try {
+    return localStorage.getItem(LAYERS_KEY) ?? layersInMemory;
+  } catch {
+    return layersInMemory;
+  }
+}
+
+function writeLayers(v: MapOverlays) {
+  layersInMemory = JSON.stringify(v);
+  try {
+    localStorage.setItem(LAYERS_KEY, layersInMemory);
+  } catch {
+    // Ventana privada o sin permiso: queda en memoria
+  }
+  layerListeners.forEach((f) => f());
+}
+
+function subscribeLayers(f: () => void) {
+  layerListeners.add(f);
+  return () => {
+    layerListeners.delete(f);
+  };
+}
+
+function parseLayers(raw: string | null): MapOverlays {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<MapOverlays> | null;
+    return { aerial: !!v?.aerial, parcels: !!v?.parcels, zoning: !!v?.zoning };
+  } catch {
+    return { aerial: false, parcels: false, zoning: false };
+  }
+}
+
+/** "Paysandú" → "PAYSANDU", para comparar con Catastro */
+const plain = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
+
+/** Obras del estudio cargadas con ese padrón (urbano: misma localidad) */
+function projectsOn(parcel: Parcel | null, projects: Project[]) {
+  if (!parcel) return [];
+  return projects
+    .filter((p) => Number(padronNumber(p.padron)) === parcel.padron && (parcel.kind === "rural" || plain(p.locality) === plain(parcel.locality)))
+    .map((p) => ({ id: p.id, name: p.name }));
+}
 
 export default function MapPage() {
   const router = useRouter();
@@ -27,6 +84,43 @@ export default function MapPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const layersRaw = useSyncExternalStore(subscribeLayers, readLayers, () => null);
+  const overlays = useMemo(() => parseLayers(layersRaw), [layersRaw]);
+  const setOverlays = writeLayers;
+  const [searching, setSearching] = useState(false);
+  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const lastClick = useRef(0);
+
+  /** Arma la ventanita de un padrón (buscado) o de un punto (tocado) */
+  const inspect = async (point: { lat: number; lng: number }, found: Parcel | null, fit: boolean) => {
+    const id = ++lastClick.current;
+    setInspecting(true);
+    try {
+      const [parcel, zone] = await Promise.all([
+        found ? Promise.resolve(found) : parcelAt(point.lat, point.lng),
+        zoneAt(point.lat, point.lng).catch(() => null),
+      ]);
+      if (id !== lastClick.current) return;
+      const addHref = can.manageProjects(profile)
+        ? `/obras/nueva?lat=${point.lat.toFixed(6)}&lng=${point.lng.toFixed(6)}${parcel ? `&padron=${parcel.padron}` : ""}`
+        : null;
+      setInspection({ point, parcel, zone, projects: projectsOn(parcel, projects.data ?? []), addHref, key: id, fit });
+    } catch {
+      if (id === lastClick.current) toast.error("No se pudo consultar Catastro. Probá de nuevo en un rato.");
+    } finally {
+      if (id === lastClick.current) setInspecting(false);
+    }
+  };
+
+  const onFound = (parcel: Parcel) => {
+    setSearching(false); // Para que no tape el resultado
+    if (!overlays.parcels) setOverlays({ ...overlays, parcels: true });
+    const b = parcel.bounds;
+    const center = b ? { lat: (b[0][0] + b[1][0]) / 2, lng: (b[0][1] + b[1][1]) / 2 } : null;
+    if (!center) return toast.error("Catastro no devolvió dónde queda ese padrón.");
+    void inspect(center, parcel, true);
+  };
 
   const clientName = useMemo(() => new Map((clients.data ?? []).map((c) => [c.id, c.name])), [clients.data]);
 
@@ -122,16 +216,43 @@ export default function MapPage() {
           fitKey={fitKey}
           onMapClick={(pt) => {
             if (adding) router.push(`/obras/nueva?lat=${pt.lat.toFixed(6)}&lng=${pt.lng.toFixed(6)}`);
+            else if (overlays.parcels || overlays.zoning) void inspect(pt, null, false);
           }}
+          overlays={overlays}
+          inspection={inspection}
+          onZoningError={() => toast.error("No se pudo cargar la zonificación. Probá de nuevo en un rato.")}
           className="h-full w-full"
         />
+        {!adding && (
+          <div className="absolute top-3 left-3 z-[510] grid justify-items-start gap-2">
+            <div className="flex gap-2">
+              {!searching && (
+                <Button size="sm" variant="outline" className="bg-card shadow" onClick={() => setSearching(true)}>
+                  <Landmark /> <span className="max-sm:hidden">Buscar padrón</span><span className="sm:hidden">Padrón</span>
+                </Button>
+              )}
+              <LayersMenu value={overlays} onChange={setOverlays} />
+            </div>
+            {searching && <PadronSearch onFound={onFound} onClose={() => setSearching(false)} />}
+          </div>
+        )}
+        {inspecting && (
+          <span className="absolute top-14 left-1/2 z-[500] -translate-x-1/2 rounded-full bg-foreground px-3 py-1 text-xs whitespace-nowrap text-background shadow" role="status">
+            Consultando Catastro…
+          </span>
+        )}
+        {overlays.zoning && (
+          <div className="pointer-events-none absolute top-14 bottom-8 left-3 z-[500] flex flex-col justify-end [&>*]:pointer-events-auto">
+            <ZoningLegend />
+          </div>
+        )}
         {can.manageProjects(profile) && (
           <div className="absolute top-3 right-3 z-[500] flex items-center gap-2">
             {adding && (
               <span className="rounded-full bg-foreground px-3 py-1 text-xs text-background shadow">Tocá el punto donde está la obra</span>
             )}
             <Button size="sm" variant={adding ? "outline" : "default"} className="shadow" onClick={() => setAdding((a) => !a)}>
-              {adding ? <><X /> Cancelar</> : <><MapPinPlus /> Agregar obra en el mapa</>}
+              {adding ? <><X /> Cancelar</> : <><MapPinPlus /> <span className="max-sm:hidden">Agregar obra en el mapa</span><span className="sm:hidden">Obra</span></>}
             </Button>
           </div>
         )}

@@ -96,7 +96,8 @@ sistema/
     ├── components/
     │   ├── ui/                shadcn/ui
     │   ├── layout/            menú lateral, barra superior, buscador global
-    │   ├── map/               mapa de obras y selector de ubicación (Leaflet)
+    │   ├── map/               mapa de obras y selector de ubicación (Leaflet); padrones de Catastro,
+    │   │                      zonificación del Plan Local y foto aérea (catastro*.ts, zoning.ts)
     │   ├── projects/ clients/ notes/ dashboard/ common/
     ├── lib/
     │   ├── data/              repositorio (Supabase y demo), proveedor y hooks
