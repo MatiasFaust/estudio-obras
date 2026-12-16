@@ -85,6 +85,12 @@ export function useParcelNotes(parcelKey: string | null) {
   });
 }
 
+/** Documentos (check lists): solo se consultan si el usuario es del equipo del estudio */
+export function useChecklists(enabled: boolean) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["checklists"], queryFn: () => repo.listChecklists(), enabled });
+}
+
 // ---- Estudio de desarrollo (los datos de administración se piden solo si corresponde) ----
 
 export function useDevProperties() {

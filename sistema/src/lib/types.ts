@@ -453,4 +453,27 @@ export interface ParcelNote {
   created_at: string;
   updated_at: string;
 }
+
+/** Un renglón de la check list: algo para marcar o, con `heading`, un título de sección */
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+  heading: boolean;
+}
+
+/** Check list de la sección Documentos (ej.: lo que hay que juntar para un permiso) */
+export interface Checklist {
+  id: string;
+  title: string;
+  /** Para quién es: cliente u obra (texto libre) */
+  client_name: string;
+  items: ChecklistItem[];
+  notes: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ChecklistInput = Omit<Checklist, "id" | "created_by" | "created_at" | "updated_at">;
 export type BudgetSettingsInput = Omit<BudgetSettings, "updated_at">;

@@ -46,6 +46,8 @@ Sistema de gestión para un estudio de arquitectura de Paysandú, Uruguay.
 | Etapas y avance manual | ✔ | ✔ | — |
 | Notas en obras accesibles e "Ideas del estudio" | ✔ | ✔ | ✔ |
 | Editar o borrar notas ajenas | ✔ | ✔ | Solo las propias |
+| Documentos (check lists): ver, crear, editar, marcar e imprimir | ✔ | ✔ | — |
+| Eliminar check lists | ✔ | — | — |
 | Cambiar roles de usuarios | ✔ | — | — |
 | Información financiera (Etapa 3) | ✔ | — | — |
 
@@ -72,6 +74,11 @@ Implementado en la **Etapa 1**:
 - Lo que se adeuda no se guarda: se calcula en `src/lib/dev.ts` (meses vencidos del contrato menos lo cobrado en cada mes).
 - Las pantallas viven en `/desarrollo/*`. Los botones de arriba (`AreaSwitch`) solo aparecen si el usuario tiene acceso a los dos estudios, y `AppShell` redirige a quien entra a un área que no le corresponde.
 - El proyecto de Supabase `rfm-alquileres` (reservas de la página pública de RFM) es independiente y no se toca.
+
+**Documentos** (check lists, migración `20261216000001_documentos.sql`):
+
+- `checklists`: título, para qué cliente u obra es (texto libre), observaciones e `items` (JSON: `[{ id, text, done, heading }]`; `heading` es un título de sección, que no se marca). Hasta 300 renglones.
+- Pantallas en `/documentos` (lista, con imprimir, duplicar y eliminar) y `/documentos/[id|nueva]` (editor). Se imprime con `window.print()`: la hoja (`components/documents/checklist-sheet.tsx`) está escondida en pantalla y es lo único que se ve al imprimir.
 
 Planificado (cada etapa agrega su migración):
 

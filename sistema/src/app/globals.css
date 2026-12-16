@@ -248,3 +248,11 @@
     @apply font-sans;
   }
 }
+
+/* Al imprimir, el papel es blanco aunque la aplicación esté en modo oscuro */
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+}

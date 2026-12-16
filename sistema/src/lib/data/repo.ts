@@ -1,7 +1,7 @@
 import type {
-  Activity, Budget, BudgetInput, BudgetSettings, BudgetSettingsInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty, DevPropertyInput, DevRentPayment,
-  DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput, PermitFile, PermitFileInput,
-  Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
+  Activity, Budget, BudgetInput, BudgetSettings, BudgetSettingsInput, Checklist, ChecklistInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty,
+  DevPropertyInput, DevRentPayment, DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput,
+  PermitFile, PermitFileInput, Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
 } from "../types";
 
 export interface ActivityQuery {
@@ -91,6 +91,12 @@ export interface Repo {
   listParcelNotes(parcelKey: string): Promise<ParcelNote[]>;
   createParcelNote(parcelKey: string, body: string): Promise<void>;
   deleteParcelNote(id: string): Promise<void>;
+
+  // Documentos (check lists): el equipo las ve, crea y edita; borrarlas, solo administradores
+  listChecklists(): Promise<Checklist[]>;
+  createChecklist(input: ChecklistInput): Promise<Checklist>;
+  updateChecklist(id: string, input: Partial<ChecklistInput>): Promise<void>;
+  deleteChecklist(id: string): Promise<void>;
 
   // Estudio de desarrollo. Propiedades: todo el equipo de desarrollo las ve.
   // Inquilinos, contratos y cobros: solo administradores de desarrollo.

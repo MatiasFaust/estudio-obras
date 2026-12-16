@@ -16,7 +16,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const area = areaOf(pathname);
   const items = area === "desarrollo"
     ? NAV_DEV.filter((item) => !item.adminOnly || can.manageDev(profile))
-    : NAV.filter((item) => !item.adminOnly || can.viewFinances(profile));
+    : NAV.filter((item) => (!item.adminOnly || can.viewFinances(profile)) && (!item.staffOnly || can.manageChecklists(profile)));
   return (
     <nav className="grid gap-0.5" aria-label="Navegación principal">
       {items.map(({ href, label, icon: Icon }) => {

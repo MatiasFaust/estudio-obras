@@ -1,8 +1,8 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase/client";
 import type {
-  Activity, Budget, BudgetSettings, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile, Profile,
-  Project, Stage, ZoneRules,
+  Activity, Budget, BudgetSettings, Checklist, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile,
+  Profile, Project, Stage, ZoneRules,
 } from "../types";
 import { RepoError, type Repo } from "./repo";
 
@@ -275,6 +275,19 @@ export function createSupabaseRepo(): Repo {
       await run(sb.from("parcel_notes").delete().eq("id", id).select().single());
     },
 
+    // Documentos (check lists)
+    listChecklists: async () =>
+      (await run(sb.from("checklists").select("*").order("updated_at", { ascending: false }))) as Checklist[],
+    async createChecklist(input) {
+      return (await run(sb.from("checklists").insert(input).select().single())) as Checklist;
+    },
+    async updateChecklist(id, input) {
+      await run(sb.from("checklists").update(input).eq("id", id).select().single());
+    },
+    async deleteChecklist(id) {
+      await run(sb.from("checklists").delete().eq("id", id).select().single());
+    },
+
     // Estudio de desarrollo (los numeric de PostgreSQL llegan como texto)
     listDevProperties: async () =>
       ((await run(sb.from("dev_properties").select("*").order("name"))) as DevProperty[]).map((p) => ({
@@ -337,7 +350,7 @@ export function createSupabaseRepo(): Repo {
     subscribe(onChange) {
       const tables = ["clients", "projects", "project_members", "project_stages", "notes", "activity_log", "project_finances", "payments",
         "dev_properties", "dev_tenants", "dev_leases", "dev_rent_payments", "budgets", "budget_settings", "permit_files",
-        "zone_rules", "parcel_notes"];
+        "zone_rules", "parcel_notes", "checklists"];
       let channel = sb.channel("cambios-estudio");
       for (const table of tables) {
         channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, () => onChange(table));

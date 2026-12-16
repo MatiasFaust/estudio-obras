@@ -22,6 +22,9 @@ export const can = {
   manageUsers: isAdmin,
   /** Información financiera (monto acordado y pagos) */
   viewFinances: isAdmin,
+  /** Documentos (check lists): verlas, crearlas y editarlas */
+  manageChecklists: isStaff,
+  deleteChecklists: isAdmin,
   editNote: (p: Profile | null, note: Note) => !!p && p.active && (note.author_id === p.id || isStaff(p)),
 
   // Estudio de desarrollo

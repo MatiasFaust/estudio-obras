@@ -254,6 +254,22 @@ const tmpPf = (await as(ADMIN, `insert into permit_files (budget_id, budget_numb
 await as(ADMIN, `delete from budgets where id = '${tmpBudget}'`);
 const kept = (await as(ADMIN, `select budget_id, budget_number from permit_files where id = '${tmpPf}'`)).rows[0];
 check(kept && kept.budget_id === null && kept.budget_number === '2199', 'expedientes: si se borra el presupuesto, el expediente queda con sus datos');
+
+// Documentos (check lists): el equipo las ve, crea y edita; borrarlas, solo administradores
+const clItems = JSON.stringify([{ id: 'a', text: 'Del cliente', done: false, heading: true }, { id: 'b', text: 'Cédula', done: true, heading: false }]);
+const cl = (await as(ARQ, `insert into checklists (title, client_name, items) values ('Permiso de construcción', 'Cliente SQL', $1) returning id, created_by`, [clItems])).rows[0];
+check(cl.created_by === ARQ, 'documentos: el arquitecto crea una check list');
+await as(ADMIN, `update checklists set items = jsonb_set(items, '{1,done}', 'false') where id = '${cl.id}'`);
+check((await as(ARQ, `select items->1->>'done' as d from checklists where id = '${cl.id}'`)).rows[0].d === 'false', 'documentos: se marcan y desmarcan los ítems');
+check(!!(await fails_(ADMIN, `insert into checklists (title) values ('   ')`)), 'documentos: el título es obligatorio');
+check(!!(await fails_(ADMIN, `insert into checklists (title, items) values ('x', '{"a":1}')`)), 'documentos: los ítems tienen que ser una lista');
+check(!!(await fails_(ADMIN, `insert into checklists (title, items) values ('x', (select jsonb_agg(i) from generate_series(1, 301) i))`)), 'documentos: hasta 300 ítems');
+check((await as(COLAB, `select id from checklists`)).rows.length === 0, 'documentos: el colaborador NO las ve');
+check(!!(await fails_(COLAB, `insert into checklists (title) values ('x')`)), 'documentos: el colaborador NO las crea');
+await as(ARQ, `delete from checklists where id = '${cl.id}'`);
+check((await as(ADMIN, `select id from checklists where id = '${cl.id}'`)).rows.length === 1, 'documentos: el arquitecto NO las borra');
+await as(ADMIN, `delete from checklists where id = '${cl.id}'`);
+check((await as(ADMIN, `select id from checklists where id = '${cl.id}'`)).rows.length === 0, 'documentos: el administrador las borra');
 await as(ADMIN, `update budget_settings set calc_types = '[{"name":"Reforma","fee_per_m2":1200,"wages_per_m2":1.5,"build_cost_per_m2":null}]', wage_value = 2200, expenses_fixed = 15000`);
 const calc = (await as(ADMIN, `select calc_types, wage_value::float as w, iva_rate::float as iva from budget_settings`)).rows[0];
 check(calc.calc_types[0].name === 'Reforma' && calc.w === 2200 && calc.iva === 22, 'calculadora: valores guardados en la plantilla (IVA 22% por defecto)');

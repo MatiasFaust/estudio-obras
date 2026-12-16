@@ -3,10 +3,12 @@ import { convertAmount, formatMoney } from "../format";
 import { isLeaseActive, leaseLastDay } from "../dev";
 import { hasArq, isAdmin, isDevAdmin, isDevMember, isStaff } from "../permissions";
 import type {
-  Activity, Budget, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
+  Activity, Budget, Checklist, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
   ZoneRulesInput,
 } from "../types";
-import { createBudgetDemoData, createDemoData, createDevDemoData, createPermitDemoData, DEMO_PROFILES, type DemoDB } from "./demo-seed";
+import {
+  createBudgetDemoData, createChecklistDemoData, createDemoData, createDevDemoData, createPermitDemoData, DEMO_PROFILES, type DemoDB,
+} from "./demo-seed";
 import { RepoError, type Repo } from "./repo";
 
 // Modo demostración: los datos ficticios se guardan en el navegador (localStorage)
@@ -78,6 +80,11 @@ function load(): DemoDB {
       // ...y antes de las fichas de zonas y las notas de padrones
       db.zoneRules ??= [];
       db.parcelNotes ??= [];
+      // ...y antes de los documentos (check lists)
+      if (!db.checklists) {
+        db.checklists = createChecklistDemoData();
+        localStorage.setItem(DB_KEY, JSON.stringify(db));
+      }
       return db;
     }
   } catch {
@@ -213,6 +220,14 @@ const ZONE_RULE_LIMITS: Record<keyof ZoneRulesInput, number> = {
 function checkZoneRules(zoneKey: string, input: ZoneRulesInput) {
   const tooLong = (Object.keys(ZONE_RULE_LIMITS) as (keyof ZoneRulesInput)[]).some((k) => (input[k]?.length ?? 0) > ZONE_RULE_LIMITS[k]);
   if (!/^[A-Z0-9 .-]{1,60}$/.test(zoneKey) || tooLong) throw new RepoError("Algún dato no cumple las validaciones.");
+}
+
+/** Mismas validaciones que la base para las check lists */
+function checkChecklist(c: Partial<Checklist>) {
+  if ((c.title !== undefined && (!c.title.trim() || c.title.length > 160)) || (c.client_name?.length ?? 0) > 160
+    || (c.notes?.length ?? 0) > 2000 || (c.items && (!Array.isArray(c.items) || c.items.length > 300))) {
+    throw new RepoError("Algún dato no cumple las validaciones.");
+  }
 }
 
 function requireDevAdmin(db: DemoDB): Profile {
@@ -840,6 +855,42 @@ export function createDemoRepo(): Repo {
       if (!note) throw new RepoError("La nota no existe.");
       if (!isStaff(user) || (note.author_id !== user.id && !isAdmin(user))) deny();
       db.parcelNotes = db.parcelNotes.filter((n) => n.id !== id);
+      save(db);
+    },
+
+    // ---------------- Documentos (check lists) ----------------
+    async listChecklists() {
+      const db = load();
+      const user = requireUser(db);
+      return isStaff(user) ? [...db.checklists].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) : [];
+    },
+    async createChecklist(input) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isStaff(user)) deny();
+      checkChecklist(input);
+      const c: Checklist = { ...structuredClone(input), id: uid(), created_by: user.id, created_at: now(), updated_at: now() };
+      db.checklists.push(c);
+      save(db);
+      return c;
+    },
+    async updateChecklist(id, input) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isStaff(user)) deny();
+      const c = db.checklists.find((x) => x.id === id);
+      if (!c) throw new RepoError("La lista no existe.");
+      const next = { ...c, ...structuredClone(input), updated_at: now() };
+      checkChecklist(next);
+      Object.assign(c, next);
+      save(db);
+    },
+    async deleteChecklist(id) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      if (!db.checklists.some((x) => x.id === id)) throw new RepoError("La lista no existe.");
+      db.checklists = db.checklists.filter((x) => x.id !== id);
       save(db);
     },
 

@@ -971,7 +971,7 @@ async function logout(page) {
 
   // --- Expedientes: se arman desde un presupuesto; oficina y tarea se cambian en la tabla
   const navLabels = await page.$$eval('nav[aria-label="Navegación principal"] a', (as) => as.filter((a) => a.checkVisibility()).map((a) => a.textContent.trim()));
-  check(navLabels.slice(0, 5).join('|') === 'Panel|Presupuestos|Expedientes|Obras|Mapa de obras', `menú en el orden pedido (${navLabels.join(', ')})`);
+  check(navLabels.slice(0, 6).join('|') === 'Panel|Presupuestos|Expedientes|Documentos|Obras|Mapa de obras', `menú en el orden pedido (${navLabels.join(', ')})`);
   const expRows = () => page.$$eval('main tbody tr', (rows) => rows.filter((r) => r.checkVisibility()).map((r) => r.innerText.replace(/\s+/g, ' ')));
   await page.goto(`${BASE}/expedientes`, { waitUntil: 'networkidle2' });
   await page.waitForSelector('main tbody tr', { timeout: 10000 });
@@ -1041,6 +1041,151 @@ async function logout(page) {
   const afterDel = await expRows();
   const budget3050 = await page.evaluate(() => JSON.parse(localStorage.getItem('estudio-demo-db-v1')).budgets.some((b) => b.number === '3050'));
   check(afterDel.length === 2 && !afterDel.some((t) => t.includes('21/0300/2026')) && budget3050, 'expedientes: se eliminan y el presupuesto sigue');
+
+  // --- Documentos: check lists que se crean, se marcan, se guardan, se imprimen y se duplican
+  const docRows = () => page.$$eval('main tbody tr', (rows) => rows.filter((r) => r.checkVisibility()).map((r) => r.innerText.replace(/\s+/g, ' ')));
+  const itemInputs = () => page.$$eval('[aria-label="Ítems de la lista"] textarea', (els) => els.map((e) => e.value));
+  // Al imprimir se anota lo que sale en la hoja (en lugar de abrir la ventana de impresión)
+  const catchPrint = () => page.evaluate(() => {
+    window.__printed = null;
+    window.print = () => {
+      const sheet = [...document.querySelectorAll('[aria-label="Hoja para imprimir"]')].find((s) => s.closest('main'));
+      window.__printed = sheet ? sheet.innerText.replace(/\s+/g, ' ') : '';
+    };
+  });
+  await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('main tbody tr', { timeout: 10000 });
+  const doc0 = await docRows();
+  check(doc0.length === 2 && doc0.some((t) => t.includes('Familia Ejemplo Acosta') && t.includes('3 de 8')), `documentos: lista con título, cliente y avance (${doc0.join(' / ')})`);
+  await clickText(page, 'main a', 'Check list');
+  await page.waitForSelector('#cl-title', { timeout: 10000 });
+  await clickExact(page, 'main button', 'Guardar');
+  await sleep(300);
+  check((await page.$eval('main', (e) => e.textContent)).includes('Poné un título a la lista'), 'documentos: pide el título');
+  await page.type('#cl-title', 'Visita de obra');
+  await page.type('#cl-client', 'Ana Prueba');
+  await page.click('[aria-label="Ítems de la lista"] textarea');
+  await page.keyboard.type('Llevar cinta métrica');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Fotos de fachada');
+  await clickText(page, 'main button', 'Título de sección');
+  await sleep(200);
+  await page.keyboard.type('Al volver');
+  await page.keyboard.press('Enter');
+  // Pegar una lista hecha en otro lado: cada renglón queda como un ítem (sin las viñetas)
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', '- Subir fotos al Drive\n• Avisar al cliente\n\n3. Anotar medidas');
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await sleep(300);
+  const typed = await itemInputs();
+  check(typed.join('|') === 'Llevar cinta métrica|Fotos de fachada|Al volver|Subir fotos al Drive|Avisar al cliente|Anotar medidas', `documentos: Enter agrega ítems, títulos de sección y pegar una lista (${typed.join(' | ')})`);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  await sleep(200);
+  check((await itemInputs()).length === 6, 'documentos: borrar en un renglón vacío lo quita');
+  await page.click('[aria-label="Marcar Llevar cinta métrica"]');
+  await page.evaluate(() => [...document.querySelectorAll('[aria-label="Ítems de la lista"] li')]
+    .find((li) => li.querySelector('textarea').value === 'Subir fotos al Drive').querySelector('[aria-label="Subir"]').click());
+  await sleep(200);
+  // Ctrl+S guarda
+  await page.focus('#cl-title');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('s');
+  await page.keyboard.up('Control');
+  await page.waitForFunction(() => /^\/documentos\/(?!nueva)[^/]+$/.test(location.pathname), { timeout: 10000 }).catch(() => {});
+  const docUrl = page.url();
+  check(/\/documentos\/(?!nueva)[^/]+$/.test(docUrl), 'documentos: al guardar la nueva lista queda con su dirección');
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForSelector('#cl-title', { timeout: 10000 });
+  const reloaded = await page.evaluate(() => ({
+    title: document.querySelector('#cl-title').value,
+    client: document.querySelector('#cl-client').value,
+    items: [...document.querySelectorAll('[aria-label="Ítems de la lista"] li')].map((li) => {
+      const box = li.querySelector('[role=checkbox]');
+      return `${li.querySelector('textarea').value}${box ? (box.getAttribute('aria-checked') === 'true' ? ' [x]' : ' [ ]') : ' (título)'}`;
+    }),
+  }));
+  check(reloaded.title === 'Visita de obra' && reloaded.client === 'Ana Prueba'
+    && reloaded.items.join('|') === 'Llevar cinta métrica [x]|Fotos de fachada [ ]|Subir fotos al Drive [ ]|Al volver (título)|Avisar al cliente [ ]|Anotar medidas [ ]',
+  `documentos: se guarda con su orden y lo marcado (${reloaded.items.join(' | ')})`);
+  await page.screenshot({ path: path.join(OUT, 'documentos-editor.png'), fullPage: true });
+  // Imprimir: sale la hoja con el título, el cliente, los ítems y sin los botones
+  await catchPrint();
+  await clickExact(page, 'main button', 'Imprimir');
+  await sleep(500);
+  const printedDoc = await page.evaluate(() => window.__printed);
+  check(!!printedDoc && printedDoc.includes('Visita de obra') && printedDoc.includes('Cliente u obra: Ana Prueba') && printedDoc.includes('Al volver') && printedDoc.includes('Anotar medidas') && !printedDoc.includes('Guardar'),
+    `documentos: imprime la hoja de la lista (${printedDoc?.slice(0, 90)}…)`);
+  await page.emulateMediaType('print');
+  await page.screenshot({ path: path.join(OUT, 'documentos-hoja.png'), fullPage: true });
+  const printVisible = await page.evaluate(() => ({
+    sheet: [...document.querySelectorAll('[aria-label="Hoja para imprimir"]')].some((s) => s.checkVisibility()),
+    editor: !!document.querySelector('#cl-title')?.checkVisibility(),
+    menu: [...document.querySelectorAll('nav[aria-label="Navegación principal"]')].some((n) => n.checkVisibility()),
+  }));
+  await page.emulateMediaType(null);
+  check(printVisible.sheet && !printVisible.editor && !printVisible.menu, `documentos: al imprimir solo se ve la hoja (${JSON.stringify(printVisible)})`);
+  // Aviso de cambios sin guardar al irse por el menú
+  await page.click('[aria-label="Marcar Fotos de fachada"]');
+  await sleep(200);
+  check((await page.$eval('main', (e) => e.textContent)).includes('Cambios sin guardar'), 'documentos: avisa que hay cambios sin guardar');
+  const leaveAnswers = [false, true];
+  const leaveDialogs = [];
+  const onLeave = async (d) => { leaveDialogs.push(d.message()); if (leaveAnswers.shift()) await d.accept(); else await d.dismiss(); };
+  page.on('dialog', onLeave);
+  const navObras = async () => {
+    for (const a of await page.$$('nav[aria-label="Navegación principal"] a')) {
+      if (await a.evaluate((e) => e.checkVisibility() && e.textContent.trim() === 'Obras')) { await a.click(); return; }
+    }
+  };
+  await navObras();
+  await sleep(800);
+  check(page.url() === docUrl && leaveDialogs.length === 1, 'documentos: al cancelar el aviso se queda en la lista');
+  await navObras();
+  await page.waitForFunction(() => location.pathname === '/obras', { timeout: 10000 }).catch(() => {});
+  check(page.url().endsWith('/obras') && leaveDialogs.length === 2, 'documentos: al aceptar el aviso se va');
+  page.off('dialog', onLeave);
+  // Desde la lista: imprimir sin abrir, duplicar (sin marcas ni cliente) y eliminar
+  await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('main tbody tr', { timeout: 10000 });
+  check((await docRows()).some((t) => t.includes('Visita de obra') && t.includes('1 de 5')), 'documentos: la lista nueva aparece con su avance (sin el cambio que no se guardó)');
+  await page.screenshot({ path: path.join(OUT, 'documentos-lista.png') });
+  await catchPrint();
+  await page.click('[aria-label="Imprimir Permiso de construcción"]');
+  await sleep(500);
+  const printedFromList = await page.evaluate(() => window.__printed);
+  check(!!printedFromList && printedFromList.includes('Familia Ejemplo Acosta') && printedFromList.includes('Cédula de identidad del propietario'), 'documentos: imprime desde la lista sin abrirla');
+  await page.click('[aria-label="Más opciones de Visita de obra"]');
+  await sleep(300);
+  await clickText(page, '[role=menuitem]', 'Duplicar');
+  await page.waitForFunction((u) => /\/documentos\/[^/]+$/.test(location.pathname) && location.href !== u, { timeout: 10000 }, docUrl).catch(() => {});
+  await page.waitForSelector('#cl-title', { timeout: 10000 });
+  await sleep(300);
+  const docCopy = await page.evaluate(() => ({
+    title: document.querySelector('#cl-title').value,
+    client: document.querySelector('#cl-client').value,
+    checked: document.querySelectorAll('[aria-label="Ítems de la lista"] [role=checkbox][aria-checked="true"]').length,
+    count: document.querySelectorAll('[aria-label="Ítems de la lista"] li').length,
+  }));
+  check(page.url() !== docUrl && docCopy.title === 'Visita de obra' && docCopy.client === '' && docCopy.checked === 0 && docCopy.count === 6, `documentos: duplicar copia los ítems sin marcar y sin cliente (${JSON.stringify(docCopy)})`);
+  await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('main tbody tr', { timeout: 10000 });
+  check((await docRows()).length === 4, 'documentos: la copia queda guardada');
+  await page.type('[aria-label="Buscar check lists"]', 'cinta');
+  await sleep(300);
+  check((await docRows()).length === 2, 'documentos: la búsqueda encuentra por ítem');
+  await page.click('[aria-label="Buscar check lists"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.click('[aria-label="Más opciones de Permiso de construcción"]');
+  await sleep(300);
+  await clickText(page, '[role=menuitem]', 'Eliminar');
+  await sleep(400);
+  await clickText(page, '[role=alertdialog] button', 'Eliminar');
+  await sleep(800);
+  const docAfterDel = await docRows();
+  check(docAfterDel.length === 3 && !docAfterDel.some((t) => t.includes('Familia Ejemplo Acosta')), 'documentos: el administrador las elimina');
 
   // --- Estudio de desarrollo (administradora de los dos estudios)
   check(!!(await page.$('nav[aria-label="Área"]')), 'botones de los dos estudios visibles arriba');
@@ -1123,6 +1268,10 @@ async function logout(page) {
   const editable = await page.$$eval('main li', (lis) => lis.map((li) => [li.querySelector('h3')?.textContent, !!li.querySelector('[aria-label="Acciones de la nota"]')]));
   console.log('     notas (título, editable):', JSON.stringify(editable));
   check(editable.every(([t, e]) => (t === 'Observación de la colaboradora') === e), 'colaboradora solo edita sus propias notas');
+  await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
+  await sleep(800);
+  const colabNav = await page.$$eval('nav[aria-label="Navegación principal"] a', (as) => as.map((a) => a.textContent.trim()));
+  check((await page.$eval('main', (e) => e.textContent)).includes('Sin permiso') && !colabNav.includes('Documentos'), 'colaboradora no ve Documentos');
 
   // --- Celular
   await logout(page);
@@ -1139,6 +1288,24 @@ async function logout(page) {
   await sleep(800);
   const arqNav = await page.$$eval('nav[aria-label="Navegación principal"] a', (as) => as.map((a) => a.textContent.trim()));
   check((await page.$eval('main', (e) => e.textContent)).includes('Sin permiso') && !arqNav.includes('Expedientes'), 'arquitecto no ve Expedientes');
+  // Documentos: el arquitecto las usa, pero no las borra
+  check(arqNav.includes('Documentos'), 'arquitecto ve Documentos en el menú');
+  await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('main tbody tr', { timeout: 10000 }).catch(() => {});
+  check((await page.$$('main tbody tr')).length === 3, 'arquitecto ve las check lists');
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'documentos sin desplazamiento horizontal en el celular');
+  await page.click('[aria-label="Más opciones de Documentos para permiso de construcción"]');
+  await sleep(300);
+  const arqDocMenu = await page.$$eval('[role=menuitem]', (els) => els.filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()));
+  check(arqDocMenu.includes('Duplicar') && !arqDocMenu.includes('Eliminar'), `arquitecto duplica pero no elimina check lists (${arqDocMenu.join(', ')})`);
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  await clickText(page, 'main a', 'Documentos para permiso de construcción');
+  await page.waitForSelector('#cl-title', { timeout: 10000 });
+  await sleep(300);
+  await page.screenshot({ path: path.join(OUT, 'documentos-movil.png'), fullPage: true });
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'editor de check list sin desplazamiento horizontal en el celular');
+  check(!(await page.$$eval('main button', (bs) => bs.some((b) => b.textContent.includes('Eliminar lista')))), 'arquitecto no tiene "Eliminar lista"');
   await page.goto(`${BASE}/obras/p1`, { waitUntil: 'networkidle2' });
   await sleep(1500);
   await page.screenshot({ path: path.join(OUT, 's6-movil-obra.png') });

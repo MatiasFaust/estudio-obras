@@ -1,6 +1,6 @@
 import type {
-  Activity, Budget, BudgetSettings, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote, Payment, PermitFile,
-  Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
+  Activity, Budget, BudgetSettings, Checklist, ChecklistItem, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote,
+  Payment, PermitFile, Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
 } from "../types";
 
 // DATOS FICTICIOS para el modo demostración. Ninguna persona, cliente u obra es real.
@@ -25,6 +25,7 @@ export interface DemoDB {
   zoneRules: ZoneRules[];
   /** Sin author_name: se completa al listar */
   parcelNotes: Omit<ParcelNote, "author_name">[];
+  checklists: Checklist[];
 }
 
 /** Expedientes ficticios: uno armado desde el presupuesto 2094 y uno viejo cargado a mano */
@@ -38,6 +39,35 @@ export function createPermitDemoData(): PermitFile[] {
     {
       id: "e2", budget_id: null, budget_number: "", padron: "0002", client_name: "Cliente Viejo Demo", service: "Regularización",
       file_number: "21/0050/2025", office: "edificaciones", task: "inspeccion_final", notes: "Cargado a mano (demo).", created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
+    },
+  ];
+}
+
+/** Check lists ficticias: una lista base sin marcar y una copia para un cliente, con algunas cosas ya juntadas */
+export function createChecklistDemoData(): Checklist[] {
+  const at = new Date().toISOString();
+  const list = (prefix: string, rows: [string, boolean?][], done: number[] = []): ChecklistItem[] =>
+    rows.map(([text, heading], i) => ({ id: `${prefix}-${i + 1}`, text, heading: !!heading, done: done.includes(i + 1) }));
+  const permiso: [string, boolean?][] = [
+    ["Del cliente", true],
+    ["Cédula de identidad del propietario"],
+    ["Título de propiedad"],
+    ["Plano de mensura"],
+    ["Contribución inmobiliaria al día"],
+    ["Del estudio", true],
+    ["Planos firmados (plantas, cortes y fachadas)"],
+    ["Memoria descriptiva"],
+    ["Gráfico veraz"],
+    ["Formulario de permiso de construcción"],
+  ];
+  return [
+    {
+      id: "d1", title: "Documentos para permiso de construcción", client_name: "", items: list("d1", permiso),
+      notes: "Lista base: duplicala para cada cliente.", created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
+    },
+    {
+      id: "d2", title: "Permiso de construcción", client_name: "Familia Ejemplo Acosta", items: list("d2", permiso, [2, 3, 7]),
+      notes: "", created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
     },
   ];
 }
@@ -302,6 +332,7 @@ export function createDemoData(): DemoDB {
     permitFiles: createPermitDemoData(),
     zoneRules: [],
     parcelNotes: [],
+    checklists: createChecklistDemoData(),
   };
 }
 
