@@ -13,7 +13,7 @@ const s = StyleSheet.create({
   nextDate: { position: "absolute", top: 36, right: 36, fontSize: 8.5, color: GRAY, fontWeight: 300 },
   recipient: { fontWeight: 600, marginBottom: 14 },
   p: { marginBottom: 14 },
-  intro: { lineHeight: 1.5, textAlign: "justify", marginBottom: 12 },
+  intro: { lineHeight: 1.0, textAlign: "justify", marginBottom: 12 },
   bold: { fontWeight: 600 },
   line: { lineHeight: 1.0 },
   section: { marginTop: 14 },
