@@ -901,6 +901,8 @@ async function logout(page) {
   check((await sheetText()).includes('Padrón 1') && (await sheetText()).includes('Todavía no se anotó nada de esta zona'), 'mapa: la pestaña del padrón abre con la ficha vacía de la zona');
   await clickText(page, '[aria-label="Ficha de la zona"] button', 'Completar');
   await page.waitForSelector('#zr-fos', { timeout: 5000 });
+  // Al desaparecer "Completar", la pestaña recupera el foco unos 10 ms después: si se escribe antes, se pierden letras
+  await sleep(400);
   await page.type('#zr-fos', '60 %');
   await page.type('#zr-front_setback', '4 m');
   await page.type('#zr-uses', 'Vivienda y comercio (dato de prueba)');
@@ -1056,7 +1058,10 @@ async function logout(page) {
   await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
   await page.waitForSelector('main tbody tr', { timeout: 10000 });
   const doc0 = await docRows();
-  check(doc0.length === 2 && doc0.some((t) => t.includes('Familia Ejemplo Acosta') && t.includes('3 de 8')), `documentos: lista con título, cliente y avance (${doc0.join(' / ')})`);
+  check(doc0.length === 2 && doc0.some((t) => t.startsWith('Permiso de construcción')), `documentos: listado de check lists (${doc0.join(' / ')})`);
+  // Pedido del 18-12-2026: es solo un listado, sin cliente ni avance
+  const docHeads = await page.$$eval('main thead th', (els) => els.filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()).filter(Boolean));
+  check(docHeads.join('|') === 'Lista|Modificada' && !doc0.some((t) => t.includes('Familia Ejemplo Acosta') || /\d de \d/.test(t)), `documentos: sin columnas de cliente ni avance (${docHeads.join(', ')})`);
   await clickText(page, 'main a', 'Check list');
   await page.waitForSelector('#cl-title', { timeout: 10000 });
   await clickExact(page, 'main button', 'Guardar');
@@ -1147,10 +1152,15 @@ async function logout(page) {
   await page.waitForFunction(() => location.pathname === '/obras', { timeout: 10000 }).catch(() => {});
   check(page.url().endsWith('/obras') && leaveDialogs.length === 2, 'documentos: al aceptar el aviso se va');
   page.off('dialog', onLeave);
+  await page.goto(docUrl, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('#cl-title', { timeout: 10000 });
+  await sleep(300);
+  const keptMarks = await page.$$eval('[aria-label="Ítems de la lista"] [role=checkbox]', (els) => els.map((e) => e.getAttribute('aria-checked')).join());
+  check(keptMarks === 'true,false,false,false,false', `documentos: lo que no se guardó no queda (${keptMarks})`);
   // Desde la lista: imprimir sin abrir, duplicar (sin marcas ni cliente) y eliminar
   await page.goto(`${BASE}/documentos`, { waitUntil: 'networkidle2' });
   await page.waitForSelector('main tbody tr', { timeout: 10000 });
-  check((await docRows()).some((t) => t.includes('Visita de obra') && t.includes('1 de 5')), 'documentos: la lista nueva aparece con su avance (sin el cambio que no se guardó)');
+  check((await docRows()).some((t) => t.startsWith('Visita de obra')), 'documentos: la lista nueva aparece en el listado');
   await page.screenshot({ path: path.join(OUT, 'documentos-lista.png') });
   await catchPrint();
   await page.click('[aria-label="Imprimir Permiso de construcción"]');
@@ -1185,7 +1195,7 @@ async function logout(page) {
   await clickText(page, '[role=alertdialog] button', 'Eliminar');
   await sleep(800);
   const docAfterDel = await docRows();
-  check(docAfterDel.length === 3 && !docAfterDel.some((t) => t.includes('Familia Ejemplo Acosta')), 'documentos: el administrador las elimina');
+  check(docAfterDel.length === 3 && !docAfterDel.some((t) => t.startsWith('Permiso de construcción')), 'documentos: el administrador las elimina');
 
   // --- Estudio de desarrollo (administradora de los dos estudios)
   check(!!(await page.$('nav[aria-label="Área"]')), 'botones de los dos estudios visibles arriba');

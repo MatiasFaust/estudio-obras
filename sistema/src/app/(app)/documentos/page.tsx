@@ -12,8 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
-import { ProgressBar } from "@/components/common/progress-bar";
-import { checklistCopy, checklistProgress, printSheet } from "@/components/documents/checklist";
+import { checklistCopy, printSheet } from "@/components/documents/checklist";
 import { ChecklistSheet } from "@/components/documents/checklist-sheet";
 import { useAction, useChecklists, useRepo, useSession } from "@/lib/data/hooks";
 import { formatDate, matches } from "@/lib/format";
@@ -89,54 +88,43 @@ export default function DocumentsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Lista</TableHead>
-                  <TableHead className="hidden sm:table-cell">Cliente u obra</TableHead>
-                  <TableHead className="w-36">Avance</TableHead>
                   <TableHead className="hidden md:table-cell">Modificada</TableHead>
                   <TableHead className="w-28" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((c) => {
-                  const p = checklistProgress(c.items);
-                  return (
-                    <TableRow key={c.id}>
-                      <TableCell className="max-w-64">
-                        <Link href={`/documentos/${c.id}`} className="block truncate font-medium hover:underline">{c.title}</Link>
-                        {c.client_name && <span className="block truncate text-xs text-muted-foreground sm:hidden">{c.client_name}</span>}
-                      </TableCell>
-                      <TableCell className="hidden max-w-48 truncate sm:table-cell" title={c.client_name || undefined}>{c.client_name || "—"}</TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground tabular-nums">{p.total ? `${p.done} de ${p.total}` : "Sin ítems"}</span>
-                        {p.total > 0 && <ProgressBar value={p.percent} showLabel={false} className="mt-1" />}
-                      </TableCell>
-                      <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{formatDate(c.updated_at)}</TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-0.5">
-                          <Button size="icon-sm" variant="outline" onClick={() => print(c)} aria-label={`Imprimir ${c.title}`} title="Imprimir">
-                            <Printer />
-                          </Button>
-                          <Link href={`/documentos/${c.id}`} className={buttonVariants({ size: "icon-sm", variant: "ghost" })} aria-label={`Editar ${c.title}`} title="Abrir y editar">
-                            <Pencil />
-                          </Link>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={<Button size="icon-sm" variant="ghost" aria-label={`Más opciones de ${c.title}`} title="Duplicar o eliminar"><MoreHorizontal /></Button>}
-                            />
-                            <DropdownMenuContent align="end" className="w-40">
-                              <DropdownMenuItem onClick={() => duplicate(c)}><Copy /> Duplicar</DropdownMenuItem>
-                              {can.deleteChecklists(profile) && (
-                                <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}><Trash2 /> Eliminar</DropdownMenuItem>
-                                </>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {rows.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell className="w-full max-w-0">
+                      <Link href={`/documentos/${c.id}`} className="block truncate font-medium hover:underline">{c.title}</Link>
+                    </TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{formatDate(c.updated_at)}</TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-0.5">
+                        <Button size="icon-sm" variant="outline" onClick={() => print(c)} aria-label={`Imprimir ${c.title}`} title="Imprimir">
+                          <Printer />
+                        </Button>
+                        <Link href={`/documentos/${c.id}`} className={buttonVariants({ size: "icon-sm", variant: "ghost" })} aria-label={`Editar ${c.title}`} title="Abrir y editar">
+                          <Pencil />
+                        </Link>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={<Button size="icon-sm" variant="ghost" aria-label={`Más opciones de ${c.title}`} title="Duplicar o eliminar"><MoreHorizontal /></Button>}
+                          />
+                          <DropdownMenuContent align="end" className="w-40">
+                            <DropdownMenuItem onClick={() => duplicate(c)}><Copy /> Duplicar</DropdownMenuItem>
+                            {can.deleteChecklists(profile) && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}><Trash2 /> Eliminar</DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </div>

@@ -78,7 +78,7 @@ Implementado en la **Etapa 1**:
 **Documentos** (check lists, migración `20261216000001_documentos.sql`):
 
 - `checklists`: título, para qué cliente u obra es (texto libre), observaciones e `items` (JSON: `[{ id, text, done, heading }]`; `heading` es un título de sección, que no se marca). Hasta 300 renglones.
-- Pantallas en `/documentos` (lista, con imprimir, duplicar y eliminar) y `/documentos/[id|nueva]` (editor). Se imprime con `window.print()`: la hoja (`components/documents/checklist-sheet.tsx`) está escondida en pantalla y es lo único que se ve al imprimir.
+- Pantallas en `/documentos` (listado con título y fecha, sin cliente ni avance; con imprimir, duplicar y eliminar) y `/documentos/[id|nueva]` (editor). Se imprime con `window.print()`: la hoja (`components/documents/checklist-sheet.tsx`) está escondida en pantalla y es lo único que se ve al imprimir.
 
 Planificado (cada etapa agrega su migración):
 
