@@ -14,6 +14,7 @@ import { checklistCopy, checklistProgress, cleanChecklist, EMPTY_CHECKLIST, newI
 import { ChecklistItems } from "@/components/documents/checklist-items";
 import { budgetChecklistsKey, useAction, useBudgetChecklists, useChecklists, useRepo } from "@/lib/data/hooks";
 import type { Budget, BudgetChecklist, BudgetTab, ChecklistItem } from "@/lib/types";
+import { PrintTasksButton } from "./print-tasks";
 
 /** Cuánto se espera después del último cambio para guardar solo */
 const SAVE_DELAY = 700;
@@ -27,6 +28,9 @@ function cleanDraft({ title, items }: Draft): Draft {
 }
 const keyOf = (d: Draft) => JSON.stringify(cleanDraft(d));
 const startFrom = ({ title, items }: Draft): Draft => ({ title, items: items.length ? items : [newItem()] });
+
+/** Lo que hay en pantalla en cada lista abierta (también en las otras pestañas), para imprimir aunque falte guardarse */
+const openDrafts = new Map<string, () => Draft>();
 
 /** Las check lists de una pestaña de un presupuesto ("Tareas" si no hay `tab`) */
 export function BudgetChecklists({
@@ -80,6 +84,9 @@ export function BudgetChecklists({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        {!tab && !!all.data?.length && (
+          <PrintTasksButton budget={budget} getLists={() => all.data.map((l) => ({ ...l, ...openDrafts.get(l.id)?.() }))} />
+        )}
         {tab && (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -177,6 +184,12 @@ function BudgetChecklistCard({ list, isNew }: { list: BudgetChecklist; isNew: bo
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [current, dirty]);
+
+  const onScreen = useEffectEvent(() => cleanDraft(draft));
+  useEffect(() => {
+    openDrafts.set(list.id, () => onScreen());
+    return () => { openDrafts.delete(list.id); };
+  }, [list.id]);
 
   // Al irse a otra página se guarda lo que haya quedado pendiente
   useEffect(() => () => flush(), []);

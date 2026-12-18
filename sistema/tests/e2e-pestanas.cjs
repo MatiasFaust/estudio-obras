@@ -19,7 +19,41 @@ const check = (c, msg) => { if (!c) fails++; console.log((c ? 'OK   ' : 'FAIL ')
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('JS: ' + e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  // En una prueba se corta a propósito el servicio de Catastro: el navegador lo anota, pero no es una falla
+  page.on('console', (m) => { if (m.type() === 'error' && !m.location().url?.includes('sit.mvot.gub.uy')) errors.push('console: ' + m.text()); });
+  // Guarda los PDF que se mandan a imprimir
+  await page.evaluateOnNewDocument(() => {
+    const create = URL.createObjectURL;
+    window.__pdfs = [];
+    URL.createObjectURL = (x) => {
+      if (x.type === 'application/pdf') x.arrayBuffer().then((a) => window.__pdfs.push(Array.from(new Uint8Array(a))));
+      return create.call(URL, x);
+    };
+  });
+  // Catastro simulado: no se consulta el servicio del Estado
+  const sit = { padron: 1, down: false, calls: [] };
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.hostname !== 'sit.mvot.gub.uy') return req.continue();
+    sit.calls.push(decodeURIComponent(url.pathname + url.search));
+    if (sit.down) return req.abort();
+    const attributes = { PADRON: sit.padron, CODDEPTO: 'I', NOMLOCCAT: 'PAYSANDU', CODLOCCAT: 'AA', NUMMANCAT: 170, NUMCARCAT: '41', REGIMEN: 'PC', 'EXT.SDE.MEF_DNC_Padrones_Urb.AREA': 5415 };
+    return req.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ features: [{ attributes }] }) });
+  });
+  /** Toca "Imprimir ficha" y devuelve el texto de cada hoja del PDF que se manda a imprimir */
+  async function printTasks(file) {
+    const before = await page.evaluate(() => window.__pdfs.length);
+    await click('main button', 'Imprimir ficha');
+    await page.waitForFunction((n) => window.__pdfs.length > n, { timeout: 20000 }, before);
+    const bytes = Uint8Array.from(await page.evaluate(() => window.__pdfs.at(-1)));
+    fs.writeFileSync(path.join(OUT, file), bytes);
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const doc = await pdfjs.getDocument({ data: bytes, verbosity: 0 }).promise;
+    const pages = [];
+    for (let n = 1; n <= doc.numPages; n++) pages.push((await (await doc.getPage(n)).getTextContent()).items.map((i) => i.str).join(' ').replace(/\s+/g, ' '));
+    return pages;
+  }
   await page.setViewport({ width: 1440, height: 900 });
 
   /** Toca el primer elemento visible con ese texto (exacto si se pide) */
@@ -162,6 +196,59 @@ const check = (c, msg) => { if (!c) fails++; console.log((c ? 'OK   ' : 'FAIL ')
   await page.bringToFront();
   await page.waitForFunction(() => document.querySelector('[aria-label="Marcar Medir el terreno"]')?.getAttribute('aria-checked') === 'true', { timeout: 8000 }).catch(() => {});
   check((await lists())[0].items[1] === 'Medir el terreno [x]', 'lo que marca otra persona aparece solo');
+
+  // Ficha para imprimir: hoja membretada, datos del cliente y del padrón, y todas las listas
+  check(await page.$$eval('main button', (bs) => bs.filter((b) => b.textContent.includes('Imprimir ficha')).length) === 1, 'ficha: el botón está una sola vez, en Tareas');
+  await page.click('[aria-label="Ítems de Para empezar"] li:last-child textarea');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' y el vecino');
+  const [ficha, ...more] = await printTasks('ficha-tareas.pdf');
+  const has = (text, parts) => parts.filter((p) => !text.includes(p));
+  let missing = has(ficha, ['Estudio Demo', 'Calle Ficticia 123, Paysandú', 'estudio@demo.local', 'Paisajismo Demo', 'Ficha de tareas', 'Presupuesto 2094']);
+  check(missing.length === 0 && more.length === 0, `ficha: hoja membretada del estudio, en una hoja (falta: ${missing})`);
+  missing = has(ficha, ['Familia Ejemplo Acosta', '099 000 001', '0001', 'Calle Ficticia 100', 'Proyecto de vivienda', 'Laura', 'Aceptado', '21/0101/2026 · Planeamiento Urbano · Gráfico veraz']);
+  check(missing.length === 0, `ficha: cliente, teléfono, padrón, dirección, servicio, responsable, estado y expediente (falta: ${missing})`);
+  missing = has(ficha, ['Para empezar', 'Pedir cédula', 'Permiso de construcción', 'Título de propiedad', 'Intendencia', 'Trámites', 'Pagar timbres', 'Hechas 3 de 11 tareas']);
+  check(missing.length === 0, `ficha: todas las listas, también las de las otras pestañas (falta: ${missing})`);
+  check(ficha.includes('Medir el terreno y el vecino'), 'ficha: sale lo que está en pantalla, aunque falte guardarse');
+  missing = has(ficha, ['Manzana 170', 'Carpeta 41', 'Superficie 5.415 m²', 'Propiedad común', 'Zona del Plan Local']);
+  check(missing.length === 0, `ficha: datos del padrón en Catastro y su zona (falta: ${missing})`);
+  check(!/48\.000|US\$|Honorarios|Precio/.test(ficha), 'ficha: no lleva honorarios ni pagos');
+  check(sit.calls.length === 1 && !/Acosta|Ficticia|2094/.test(sit.calls.join()), 'ficha: a Catastro solo se le manda el punto del mapa');
+  await allSaved();
+
+  // Si en la ubicación de la obra hay otro padrón, o Catastro no responde, esos datos no van
+  sit.padron = 777;
+  await openBudget('?tab=tareas');
+  const other = (await printTasks('ficha-otro-padron.pdf')).join(' ');
+  check(other.includes('Pedir cédula') && !other.includes('Manzana') && !other.includes('Plan Local'), 'ficha: si el padrón no coincide con el del mapa, no pone datos de otro');
+  sit.down = true;
+  await openBudget('?tab=tareas');
+  const down = (await printTasks('ficha-sin-catastro.pdf')).join(' ');
+  await sleep(300);
+  check(down.includes('Pedir cédula') && !down.includes('Manzana') && (await page.evaluate(() => document.body.innerText)).includes('Catastro no respondió'), 'ficha: si Catastro no responde, sale igual y avisa');
+  sit.down = false;
+  sit.padron = 1;
+
+  // Con muchas tareas sigue en otras hojas, con el pie y de quién es; con la ficha de la zona cargada, sale su normativa
+  const restore = await page.evaluate(() => localStorage.getItem('estudio-demo-db-v1'));
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('estudio-demo-db-v1'));
+    const at = new Date().toISOString();
+    d.budgetChecklists.push({ ...d.budgetChecklists[0], id: 'larga', title: 'Lista larga', items: Array.from({ length: 70 }, (_, i) => ({ id: 'l' + i, text: i % 9 ? `Tarea número ${i} con un texto bastante largo para ver cómo queda cuando ocupa más de un renglón en la hoja impresa del estudio` : `Etapa ${i}`, done: i % 4 === 0 && i % 9 !== 0, heading: i % 9 === 0 })) });
+    for (const zone_key of ['ZUC', 'CL1', 'CL2', 'CL3', 'CL4', 'CL6', 'ZUN1', 'ZUN2', 'ZUS', 'ZUE', 'ZUSF', 'ZNR', 'ZFE', 'A', 'B1', 'B2', 'C', 'D', 'SU1', 'SU2', 'SU3', 'PLAZAS']) {
+      d.zoneRules.push({ zone_key, fos: '60 %', fot: '180 %', height: '9 m', front_setback: '4 m', side_setback: '', rear_setback: '20 %', min_lot: '', uses: '', notes: '', updated_by: null, created_at: at, updated_at: at });
+    }
+    localStorage.setItem('estudio-demo-db-v1', JSON.stringify(d));
+  });
+  await openBudget('?tab=tareas');
+  const long = await printTasks('ficha-larga.pdf');
+  check(long.length > 1 && long.every((t) => t.includes('estudio@demo.local')) && long.slice(1).every((t, i) => t.includes(`Presupuesto 2094 · Familia Ejemplo Acosta · Hoja ${i + 2} de ${long.length}`)), `ficha larga: sigue en otras hojas, con pie, cliente y número de hoja (${long.length} hojas)`);
+  check(long.every((t) => !/(Lista larga 16 de 62|Trámites 0 de 1|ETAPA \d+) Estudio Demo/.test(t)), 'ficha larga: ningún título queda solo al final de una hoja');
+  check(long[0].includes('FOS 60 % · FOT 180 % · Altura 9 m · Retiro frontal 4 m · Retiro de fondo 20 %'), 'ficha: normativa que el estudio anotó de la zona');
+  await page.evaluate((d) => localStorage.setItem('estudio-demo-db-v1', d), restore);
+  await openBudget('?tab=tareas');
+  await page.screenshot({ path: path.join(OUT, 'presupuesto-ficha-boton.png') });
 
   // Cambiar el nombre, eliminar una lista y eliminar la pestaña
   await openBudget(`?tab=${tabId}`);
