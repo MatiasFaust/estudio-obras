@@ -1,5 +1,5 @@
 import type {
-  Activity, Budget, BudgetSettings, Checklist, ChecklistItem, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote,
+  Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, ChecklistItem, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote,
   Payment, PermitFile, Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
 } from "../types";
 
@@ -26,6 +26,8 @@ export interface DemoDB {
   /** Sin author_name: se completa al listar */
   parcelNotes: Omit<ParcelNote, "author_name">[];
   checklists: Checklist[];
+  budgetTabs: BudgetTab[];
+  budgetChecklists: BudgetChecklist[];
 }
 
 /** Expedientes ficticios: uno armado desde el presupuesto 2094 y uno viejo cargado a mano */
@@ -333,6 +335,8 @@ export function createDemoData(): DemoDB {
     zoneRules: [],
     parcelNotes: [],
     checklists: createChecklistDemoData(),
+    budgetTabs: [],
+    budgetChecklists: [],
   };
 }
 

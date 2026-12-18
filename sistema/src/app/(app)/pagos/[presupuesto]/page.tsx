@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { ArrowLeft, Download, Eye, FileText, HardDriveUpload, Lock, Printer, Settings2, Trash2 } from "lucide-react";
+import { Download, Eye, FileText, HardDriveUpload, Lock, Printer, Settings2, Trash2 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { Field } from "@/components/common/field";
 import { SimpleSelect } from "@/components/common/simple-select";
 import { BudgetPayments, useDeleteBudgetText } from "@/components/budgets/budget-payments";
 import { budgetFileName, budgetPdfBlob, downloadBudgetPdf, previewBudgetPdf, printBudgetPdf } from "@/components/budgets/budget-pdf";
+import { BudgetTabs } from "@/components/budgets/budget-tabs";
 import { useSaveToDrive } from "@/components/budgets/drive-save";
 import { BUDGET_STATUS_OPTIONS } from "@/components/budgets/budget-status";
 import { fillIntro, IVA_LABEL, newBudgetFrom, trabajoFrom } from "@/components/budgets/budget-text";
@@ -53,55 +54,59 @@ function BudgetEditorPage() {
   // Presupuesto manual: formulario corto, sin hoja membretada
   if (budget?.kind === "manual") {
     return (
-      <div className="grid max-w-2xl gap-4">
-        <Link href="/pagos" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" /> Presupuestos</Link>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Presupuesto {budget.number || "sin número"}</h1>
-          <p className="text-sm text-muted-foreground">Manual con costo fijo (sin hoja membretada)</p>
+      <BudgetTabs key={budget.id} budget={budget} subtitle={`Manual con costo fijo (sin hoja membretada)${budget.client_name ? ` · ${budget.client_name}` : ""}`}>
+        <div className="grid max-w-2xl gap-4">
+          <Card size="sm">
+            <CardContent>
+              <ManualBudgetForm
+                key={budget.updated_at}
+                budget={budget}
+                settings={settings.data}
+                projects={projects.data ?? []}
+                clients={clients.data ?? []}
+                onSaved={() => router.push("/pagos")}
+                onCancel={() => router.push("/pagos")}
+                onDelete={() => setConfirmDelete(true)}
+              />
+            </CardContent>
+          </Card>
+          <BudgetPayments budget={budget} project={projects.data?.find((p) => p.id === budget.project_id)} />
+          <ConfirmDialog
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            title="¿Eliminar el presupuesto?"
+            description={deleteText}
+            onConfirm={async () => {
+              const ok = await run(() => repo.deleteBudget(budget.id), "Presupuesto eliminado");
+              if (ok) router.replace("/pagos");
+              return ok;
+            }}
+          />
         </div>
-        <Card size="sm">
-          <CardContent>
-            <ManualBudgetForm
-              key={budget.updated_at}
-              budget={budget}
-              settings={settings.data}
-              projects={projects.data ?? []}
-              clients={clients.data ?? []}
-              onSaved={() => router.push("/pagos")}
-              onCancel={() => router.push("/pagos")}
-              onDelete={() => setConfirmDelete(true)}
-            />
-          </CardContent>
-        </Card>
-        <BudgetPayments budget={budget} project={projects.data?.find((p) => p.id === budget.project_id)} />
-        <ConfirmDialog
-          open={confirmDelete}
-          onOpenChange={setConfirmDelete}
-          title="¿Eliminar el presupuesto?"
-          description={deleteText}
-          onConfirm={async () => {
-            const ok = await run(() => repo.deleteBudget(budget.id), "Presupuesto eliminado");
-            if (ok) router.replace("/pagos");
-            return ok;
-          }}
-        />
-      </div>
+      </BudgetTabs>
     );
   }
 
   // Obra elegida al crearlo (desde una obra o desde la calculadora) y lo calculado en la calculadora
   const obraId = budget ? null : search.get("obra");
   const prefill = budget ? null : readPrefill(search);
+  const project = projects.data?.find((p) => p.id === (budget ? budget.project_id : obraId));
   return (
-    <BudgetForm
-      key={budget?.updated_at ?? "nuevo"}
-      projects={projects.data ?? []}
-      clients={clients.data ?? []}
-      settings={settings.data}
+    <BudgetTabs
+      key={budget?.id ?? "nuevo"}
       budget={budget ?? null}
-      initialProjectId={obraId}
-      prefill={prefill}
-    />
+      subtitle={["Con hoja membretada", budget?.client_name.trim(), project?.name].filter(Boolean).join(" · ")}
+    >
+      <BudgetForm
+        key={budget?.updated_at ?? "nuevo"}
+        projects={projects.data ?? []}
+        clients={clients.data ?? []}
+        settings={settings.data}
+        budget={budget ?? null}
+        initialProjectId={obraId}
+        prefill={prefill}
+      />
+    </BudgetTabs>
   );
 }
 
@@ -146,7 +151,6 @@ function BudgetForm({
   const drive = useSaveToDrive();
   const deleteText = useDeleteBudgetText(budget?.id);
   const set = <K extends keyof BudgetInput>(k: K, v: BudgetInput[K]) => setB((x) => ({ ...x, [k]: v }));
-  const project = projects.find((p) => p.id === b.project_id);
 
   /** Arma el presupuesto con lo que está en pantalla (o null si hay un número mal escrito) */
   function current(): BudgetInput | null {
@@ -209,23 +213,14 @@ function BudgetForm({
 
   return (
     <div className="grid max-w-3xl gap-4">
-      <Link href="/pagos" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" /> Presupuestos</Link>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{budget ? `Presupuesto ${budget.number || "sin número"}` : "Nuevo presupuesto"}</h1>
-          <p className="text-sm text-muted-foreground">
-            Con hoja membretada{b.client_name.trim() ? ` · ${b.client_name.trim()}` : ""}{project ? ` · ${project.name}` : ""}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={busyPdf} onClick={() => pdf("preview")}><Eye /> Vista previa</Button>
-          <Button variant="outline" disabled={busyPdf} onClick={() => pdf("print")}><Printer /> Imprimir</Button>
-          <Button variant="outline" disabled={busyPdf} onClick={() => pdf("download")}><Download /> Descargar PDF</Button>
-          {drive.supported && (
-            <Button variant="outline" disabled={busyPdf || drive.busy} onClick={() => pdf("drive")}><HardDriveUpload /> Guardar en Drive</Button>
-          )}
-          <Button disabled={pending} onClick={() => save()}>{pending ? "Guardando…" : "Guardar"}</Button>
-        </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={busyPdf} onClick={() => pdf("preview")}><Eye /> Vista previa</Button>
+        <Button variant="outline" disabled={busyPdf} onClick={() => pdf("print")}><Printer /> Imprimir</Button>
+        <Button variant="outline" disabled={busyPdf} onClick={() => pdf("download")}><Download /> Descargar PDF</Button>
+        {drive.supported && (
+          <Button variant="outline" disabled={busyPdf || drive.busy} onClick={() => pdf("drive")}><HardDriveUpload /> Guardar en Drive</Button>
+        )}
+        <Button className="sm:ml-auto" disabled={pending} onClick={() => save()}>{pending ? "Guardando…" : "Guardar"}</Button>
       </div>
       {drive.supported && drive.folderName && (
         <p className="-mt-2 text-xs text-muted-foreground">

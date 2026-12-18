@@ -476,4 +476,28 @@ export interface Checklist {
 }
 
 export type ChecklistInput = Omit<Checklist, "id" | "created_by" | "created_at" | "updated_at">;
+
+/** Pestaña agregada a un presupuesto (además de "Editor del presupuesto" y "Tareas", que están siempre) */
+export interface BudgetTab {
+  id: string;
+  budget_id: string;
+  name: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Check list de un presupuesto: en "Tareas" (tab_id null) o en una de sus pestañas */
+export interface BudgetChecklist {
+  id: string;
+  budget_id: string;
+  tab_id: string | null;
+  title: string;
+  items: ChecklistItem[];
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BudgetChecklistInput = Pick<BudgetChecklist, "budget_id" | "tab_id" | "title" | "items">;
 export type BudgetSettingsInput = Omit<BudgetSettings, "updated_at">;

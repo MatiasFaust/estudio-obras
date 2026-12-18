@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { PaymentsPanel } from "@/components/payments/payments-panel";
-import { usePayments } from "@/lib/data/hooks";
+import { useBudgetChecklists, usePayments } from "@/lib/data/hooks";
 import type { Budget, Project } from "@/lib/types";
 
 /** Pagos de un presupuesto: se registran y se ven acá (con obra, son los mismos de la obra) */
@@ -31,10 +31,12 @@ export function BudgetPayments({ budget, project }: { budget: Budget; project?: 
   );
 }
 
-/** Aviso al borrar un presupuesto: si no tiene obra, sus pagos se borran con él */
+/** Aviso al borrar un presupuesto: se borran también sus listas de tareas y, si no tiene obra, sus pagos */
 export function useDeleteBudgetText(budgetId: string | undefined) {
   const payments = usePayments(!!budgetId);
   const n = budgetId ? (payments.data ?? []).filter((p) => p.budget_id === budgetId).length : 0;
   const extra = n === 1 ? "También se elimina su pago registrado. " : n > 1 ? `También se eliminan sus ${n} pagos registrados. ` : "";
-  return `${extra}Esta acción no se puede deshacer.`;
+  const lists = useBudgetChecklists(budgetId).data?.length ?? 0;
+  const tasks = lists ? "Se borran también sus listas de tareas. " : "";
+  return `${extra}${tasks}Esta acción no se puede deshacer.`;
 }

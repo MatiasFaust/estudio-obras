@@ -1,7 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase/client";
 import type {
-  Activity, Budget, BudgetSettings, Checklist, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile,
+  Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile,
   Profile, Project, Stage, ZoneRules,
 } from "../types";
 import { RepoError, type Repo } from "./repo";
@@ -275,6 +275,30 @@ export function createSupabaseRepo(): Repo {
       await run(sb.from("parcel_notes").delete().eq("id", id).select().single());
     },
 
+    // Pestañas de un presupuesto y sus check lists
+    listBudgetTabs: async (budgetId) =>
+      (await run(sb.from("budget_tabs").select("*").eq("budget_id", budgetId).order("created_at"))) as BudgetTab[],
+    async createBudgetTab(budgetId, name) {
+      return (await run(sb.from("budget_tabs").insert({ budget_id: budgetId, name }).select().single())) as BudgetTab;
+    },
+    async renameBudgetTab(id, name) {
+      await run(sb.from("budget_tabs").update({ name }).eq("id", id).select().single());
+    },
+    async deleteBudgetTab(id) {
+      await run(sb.from("budget_tabs").delete().eq("id", id).select().single());
+    },
+    listBudgetChecklists: async (budgetId) =>
+      (await run(sb.from("budget_checklists").select("*").eq("budget_id", budgetId).order("created_at"))) as BudgetChecklist[],
+    async createBudgetChecklist(input) {
+      return (await run(sb.from("budget_checklists").insert(input).select().single())) as BudgetChecklist;
+    },
+    async updateBudgetChecklist(id, input) {
+      await run(sb.from("budget_checklists").update(input).eq("id", id).select().single());
+    },
+    async deleteBudgetChecklist(id) {
+      await run(sb.from("budget_checklists").delete().eq("id", id).select().single());
+    },
+
     // Documentos (check lists)
     listChecklists: async () =>
       (await run(sb.from("checklists").select("*").order("updated_at", { ascending: false }))) as Checklist[],
@@ -350,7 +374,7 @@ export function createSupabaseRepo(): Repo {
     subscribe(onChange) {
       const tables = ["clients", "projects", "project_members", "project_stages", "notes", "activity_log", "project_finances", "payments",
         "dev_properties", "dev_tenants", "dev_leases", "dev_rent_payments", "budgets", "budget_settings", "permit_files",
-        "zone_rules", "parcel_notes", "checklists"];
+        "zone_rules", "parcel_notes", "checklists", "budget_tabs", "budget_checklists"];
       let channel = sb.channel("cambios-estudio");
       for (const table of tables) {
         channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, () => onChange(table));

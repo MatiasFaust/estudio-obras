@@ -46,6 +46,7 @@ Sistema de gestión para un estudio de arquitectura de Paysandú, Uruguay.
 | Etapas y avance manual | ✔ | ✔ | — |
 | Notas en obras accesibles e "Ideas del estudio" | ✔ | ✔ | ✔ |
 | Editar o borrar notas ajenas | ✔ | ✔ | Solo las propias |
+| Pestañas y tareas de los presupuestos | ✔ | — | — |
 | Documentos (check lists): ver, crear, editar, marcar e imprimir | ✔ | ✔ | — |
 | Eliminar check lists | ✔ | — | — |
 | Cambiar roles de usuarios | ✔ | — | — |
@@ -74,6 +75,12 @@ Implementado en la **Etapa 1**:
 - Lo que se adeuda no se guarda: se calcula en `src/lib/dev.ts` (meses vencidos del contrato menos lo cobrado en cada mes).
 - Las pantallas viven en `/desarrollo/*`. Los botones de arriba (`AreaSwitch`) solo aparecen si el usuario tiene acceso a los dos estudios, y `AppShell` redirige a quien entra a un área que no le corresponde.
 - El proyecto de Supabase `rfm-alquileres` (reservas de la página pública de RFM) es independiente y no se toca.
+
+**Pestañas de los presupuestos** (migración `20261218000001_presupuestos_pestanas.sql`):
+
+- `budget_tabs`: pestañas agregadas a un presupuesto (nombre). "Editor del presupuesto" y "Tareas" están siempre y no se guardan acá.
+- `budget_checklists`: check lists de un presupuesto; con `tab_id` vacío están en Tareas. Mismo formato de `items` que `checklists`. Se van con su pestaña o su presupuesto.
+- Pantalla: `components/budgets/budget-tabs.tsx` (título, pestañas, `?tab=`) y `budget-checklists.tsx` (listas que se guardan solas 0,7 s después del último cambio, de a una y en orden, y también al salir de la página). Los renglones son `components/documents/checklist-items.tsx`, compartidos con Documentos.
 
 **Documentos** (check lists, migración `20261216000001_documentos.sql`):
 

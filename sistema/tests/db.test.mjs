@@ -255,6 +255,27 @@ await as(ADMIN, `delete from budgets where id = '${tmpBudget}'`);
 const kept = (await as(ADMIN, `select budget_id, budget_number from permit_files where id = '${tmpPf}'`)).rows[0];
 check(kept && kept.budget_id === null && kept.budget_number === '2199', 'expedientes: si se borra el presupuesto, el expediente queda con sus datos');
 
+// Pestañas de los presupuestos y sus check lists: solo administradores, y se van con el presupuesto
+const tabBudget = (await as(ADMIN, `insert into budgets (kind, number, price) values ('manual', '2300', 1000) returning id`)).rows[0].id;
+const tabOther = (await as(ADMIN, `insert into budgets (kind, number, price) values ('manual', '2301', 1000) returning id`)).rows[0].id;
+const btab = (await as(ADMIN, `insert into budget_tabs (budget_id, name) values ('${tabBudget}', 'Intendencia') returning id, created_by`)).rows[0];
+check(btab.created_by === ADMIN, 'presupuesto: el administrador agrega una pestaña');
+check(!!(await fails_(ADMIN, `insert into budget_tabs (budget_id, name) values ('${tabBudget}', '   ')`)), 'presupuesto: la pestaña necesita un nombre');
+const taskItems = JSON.stringify([{ id: 'a', text: 'Pedir cédula', done: true, heading: false }]);
+await as(ADMIN, `insert into budget_checklists (budget_id, title, items) values ('${tabBudget}', 'Para empezar', $1)`, [taskItems]);
+await as(ADMIN, `insert into budget_checklists (budget_id, tab_id) values ('${tabBudget}', '${btab.id}')`);
+const tasks0 = (await as(ADMIN, `select title, tab_id, items->0->>'done' as d from budget_checklists where budget_id = '${tabBudget}' order by title`)).rows;
+check(tasks0.length === 2 && tasks0[0].title === '' && tasks0[0].tab_id === btab.id && tasks0[1].tab_id === null && tasks0[1].d === 'true', 'presupuesto: guarda listas en Tareas y en la pestaña');
+check(!!(await fails_(ADMIN, `insert into budget_checklists (budget_id, tab_id) values ('${tabOther}', '${btab.id}')`)), 'presupuesto: una lista no puede ir a la pestaña de otro presupuesto');
+check(!!(await fails_(ADMIN, `insert into budget_checklists (budget_id, items) values ('${tabBudget}', '{"a":1}')`)), 'presupuesto: los ítems tienen que ser una lista');
+check((await as(ARQ, `select id from budget_tabs`)).rows.length === 0 && (await as(ARQ, `select id from budget_checklists`)).rows.length === 0, 'presupuesto: el arquitecto NO ve las pestañas ni las tareas');
+check(!!(await fails_(ARQ, `insert into budget_checklists (budget_id) values ('${tabBudget}')`)) && !!(await fails_(COLAB, `insert into budget_tabs (budget_id, name) values ('${tabBudget}', 'x')`)), 'presupuesto: solo el administrador las crea');
+await as(ADMIN, `delete from budget_tabs where id = '${btab.id}'`);
+check((await as(ADMIN, `select title from budget_checklists where budget_id = '${tabBudget}'`)).rows.map((r) => r.title).join() === 'Para empezar', 'presupuesto: al eliminar la pestaña se van sus listas y Tareas queda');
+await as(ADMIN, `insert into budget_tabs (budget_id, name) values ('${tabBudget}', 'Otra')`);
+await as(ADMIN, `delete from budgets where id in ('${tabBudget}', '${tabOther}')`);
+check((await db.query(`select (select count(*) from budget_tabs)::int + (select count(*) from budget_checklists)::int as n`)).rows[0].n === 0, 'presupuesto: al eliminarlo se van sus pestañas y tareas');
+
 // Documentos (check lists): el equipo las ve, crea y edita; borrarlas, solo administradores
 const clItems = JSON.stringify([{ id: 'a', text: 'Del cliente', done: false, heading: true }, { id: 'b', text: 'Cédula', done: true, heading: false }]);
 const cl = (await as(ARQ, `insert into checklists (title, client_name, items) values ('Permiso de construcción', 'Cliente SQL', $1) returning id, created_by`, [clItems])).rows[0];

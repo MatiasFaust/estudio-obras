@@ -85,6 +85,20 @@ export function useParcelNotes(parcelKey: string | null) {
   });
 }
 
+/** Pestañas que se le agregaron a un presupuesto (además de "Tareas") */
+export function useBudgetTabs(budgetId: string | undefined) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["budget_tabs", budgetId], queryFn: () => repo.listBudgetTabs(budgetId!), enabled: !!budgetId });
+}
+
+export const budgetChecklistsKey = (budgetId: string | undefined) => ["budget_checklists", budgetId];
+
+/** Todas las check lists de un presupuesto, de "Tareas" y de sus pestañas */
+export function useBudgetChecklists(budgetId: string | undefined) {
+  const repo = useRepo();
+  return useQuery({ queryKey: budgetChecklistsKey(budgetId), queryFn: () => repo.listBudgetChecklists(budgetId!), enabled: !!budgetId });
+}
+
 /** Documentos (check lists): solo se consultan si el usuario es del equipo del estudio */
 export function useChecklists(enabled: boolean) {
   const repo = useRepo();

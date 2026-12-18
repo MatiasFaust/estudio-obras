@@ -11,7 +11,7 @@
     "lint": "eslint src",
     "typecheck": "next typegen && tsc --noEmit",
     "test:db": "node tests/db.test.mjs",
-    "test:e2e": "node tests/e2e-demo.cjs",
+    "test:e2e": "node tests/e2e-demo.cjs && node tests/e2e-pestanas.cjs",
     "check": "npm run typecheck && npm run lint && npm run test:db"
   },
   "dependencies": {

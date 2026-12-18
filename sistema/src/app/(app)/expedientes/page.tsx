@@ -190,9 +190,9 @@ function ChoiceCell({ value, labels, ariaLabel, onChange }: {
       />
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuRadioGroup value={value ?? NONE} onValueChange={(v) => { const next = v === NONE ? null : (v as string); if (next !== value) onChange(next); }}>
-          {Object.entries(labels).map(([v, l]) => <DropdownMenuRadioItem key={v} value={v}>{l}</DropdownMenuRadioItem>)}
+          {Object.entries(labels).map(([v, l]) => <DropdownMenuRadioItem key={v} value={v} closeOnClick>{l}</DropdownMenuRadioItem>)}
           <DropdownMenuSeparator />
-          <DropdownMenuRadioItem value={NONE}>Sin definir</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value={NONE} closeOnClick>Sin definir</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>

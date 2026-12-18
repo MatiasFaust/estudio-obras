@@ -240,7 +240,7 @@ export default function BudgetsPage() {
                       <DropdownMenuContent align="start" className="w-44">
                         <DropdownMenuRadioGroup value={b.status} onValueChange={(v) => changeStatus(b, v as BudgetStatus)}>
                           {BUDGET_STATUS_OPTIONS.map((o) => (
-                            <DropdownMenuRadioItem key={o.value} value={o.value}>{o.label}</DropdownMenuRadioItem>
+                            <DropdownMenuRadioItem key={o.value} value={o.value} closeOnClick>{o.label}</DropdownMenuRadioItem>
                           ))}
                         </DropdownMenuRadioGroup>
                       </DropdownMenuContent>

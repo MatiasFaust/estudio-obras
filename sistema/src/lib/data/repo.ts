@@ -1,5 +1,5 @@
 import type {
-  Activity, Budget, BudgetInput, BudgetSettings, BudgetSettingsInput, Checklist, ChecklistInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty,
+  Activity, Budget, BudgetChecklist, BudgetChecklistInput, BudgetInput, BudgetSettings, BudgetSettingsInput, BudgetTab, Checklist, ChecklistInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty,
   DevPropertyInput, DevRentPayment, DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput,
   PermitFile, PermitFileInput, Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
 } from "../types";
@@ -91,6 +91,17 @@ export interface Repo {
   listParcelNotes(parcelKey: string): Promise<ParcelNote[]>;
   createParcelNote(parcelKey: string, body: string): Promise<void>;
   deleteParcelNote(id: string): Promise<void>;
+
+  // Pestañas de un presupuesto y sus check lists (solo administradores, como los presupuestos)
+  listBudgetTabs(budgetId: string): Promise<BudgetTab[]>;
+  createBudgetTab(budgetId: string, name: string): Promise<BudgetTab>;
+  renameBudgetTab(id: string, name: string): Promise<void>;
+  /** También elimina sus listas */
+  deleteBudgetTab(id: string): Promise<void>;
+  listBudgetChecklists(budgetId: string): Promise<BudgetChecklist[]>;
+  createBudgetChecklist(input: BudgetChecklistInput): Promise<BudgetChecklist>;
+  updateBudgetChecklist(id: string, input: Pick<BudgetChecklist, "title" | "items">): Promise<void>;
+  deleteBudgetChecklist(id: string): Promise<void>;
 
   // Documentos (check lists): el equipo las ve, crea y edita; borrarlas, solo administradores
   listChecklists(): Promise<Checklist[]>;

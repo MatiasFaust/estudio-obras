@@ -3,7 +3,7 @@ import { convertAmount, formatMoney } from "../format";
 import { isLeaseActive, leaseLastDay } from "../dev";
 import { hasArq, isAdmin, isDevAdmin, isDevMember, isStaff } from "../permissions";
 import type {
-  Activity, Budget, Checklist, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
+  Activity, Budget, BudgetChecklist, BudgetTab, Checklist, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
   ZoneRulesInput,
 } from "../types";
 import {
@@ -16,7 +16,8 @@ import { RepoError, type Repo } from "./repo";
 
 const DB_KEY = "estudio-demo-db-v1";
 const USER_KEY = "estudio-demo-user";
-const CHANGE_EVENT = "estudio-demo-change";
+/** Entró o salió una persona, o se reiniciaron los datos. Guardar no avisa: como en Supabase, si no se perdería lo que se está escribiendo */
+const SESSION_EVENT = "estudio-demo-session";
 
 const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
@@ -85,6 +86,9 @@ function load(): DemoDB {
         db.checklists = createChecklistDemoData();
         localStorage.setItem(DB_KEY, JSON.stringify(db));
       }
+      // ...y antes de las pestañas de los presupuestos
+      db.budgetTabs ??= [];
+      db.budgetChecklists ??= [];
       return db;
     }
   } catch {
@@ -101,12 +105,12 @@ function save(db: DemoDB) {
   } catch {
     throw new RepoError("No se pudo guardar en este navegador (almacenamiento lleno o bloqueado).");
   }
-  window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 export function resetDemoData() {
   localStorage.removeItem(DB_KEY);
   load();
+  window.dispatchEvent(new Event(SESSION_EVENT));
 }
 
 function currentUser(db: DemoDB): Profile | null {
@@ -228,6 +232,15 @@ function checkChecklist(c: Partial<Checklist>) {
     || (c.notes?.length ?? 0) > 2000 || (c.items && (!Array.isArray(c.items) || c.items.length > 300))) {
     throw new RepoError("Algún dato no cumple las validaciones.");
   }
+}
+
+/** Nombre de una pestaña de presupuesto, con el mismo límite que la base */
+function checkTabName(name: string) {
+  if (!name.trim() || name.length > 40) throw new RepoError("Algún dato no cumple las validaciones.");
+}
+
+function checkBudgetChecklist(c: Pick<BudgetChecklist, "title" | "items">) {
+  if (c.title.length > 160 || !Array.isArray(c.items) || c.items.length > 300) throw new RepoError("Algún dato no cumple las validaciones.");
 }
 
 function requireDevAdmin(db: DemoDB): Profile {
@@ -358,11 +371,11 @@ export function createDemoRepo(): Repo {
       const p = db.profiles.find((x) => x.id === userId && x.active);
       if (!p) throw new RepoError("Usuario de demostración no válido.");
       localStorage.setItem(USER_KEY, p.id);
-      window.dispatchEvent(new Event(CHANGE_EVENT));
+      window.dispatchEvent(new Event(SESSION_EVENT));
     },
     async signOut() {
       localStorage.removeItem(USER_KEY);
-      window.dispatchEvent(new Event(CHANGE_EVENT));
+      window.dispatchEvent(new Event(SESSION_EVENT));
     },
     async requestPasswordReset() {
       throw new RepoError("La recuperación de contraseña funciona con Supabase configurado. En la demo no hay contraseñas.");
@@ -371,8 +384,8 @@ export function createDemoRepo(): Repo {
       throw new RepoError("En la demo no hay contraseñas.");
     },
     onAuthChange(cb) {
-      window.addEventListener(CHANGE_EVENT, cb);
-      return () => window.removeEventListener(CHANGE_EVENT, cb);
+      window.addEventListener(SESSION_EVENT, cb);
+      return () => window.removeEventListener(SESSION_EVENT, cb);
     },
 
     async listProfiles() {
@@ -762,6 +775,8 @@ export function createDemoRepo(): Repo {
       db.payments = db.payments.filter((x) => x.budget_id !== id);
       // Sus expedientes quedan, sin el vínculo (como en la base)
       for (const f of db.permitFiles) if (f.budget_id === id) f.budget_id = null;
+      db.budgetTabs = db.budgetTabs.filter((x) => x.budget_id !== id);
+      db.budgetChecklists = db.budgetChecklists.filter((x) => x.budget_id !== id);
       log(db, user, { entity_type: "payment", entity_id: id, project_id: b.project_id, action: "deleted", summary: `eliminó ${budgetLabel(b)} (${budgetPlace(db, b)})` });
       save(db);
     },
@@ -855,6 +870,78 @@ export function createDemoRepo(): Repo {
       if (!note) throw new RepoError("La nota no existe.");
       if (!isStaff(user) || (note.author_id !== user.id && !isAdmin(user))) deny();
       db.parcelNotes = db.parcelNotes.filter((n) => n.id !== id);
+      save(db);
+    },
+
+    // ---------------- Pestañas de un presupuesto y sus check lists ----------------
+    async listBudgetTabs(budgetId) {
+      const db = load();
+      const user = requireUser(db);
+      return isAdmin(user) ? db.budgetTabs.filter((t) => t.budget_id === budgetId) : [];
+    },
+    async createBudgetTab(budgetId, name) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      if (!db.budgets.some((b) => b.id === budgetId)) throw new RepoError("El presupuesto no existe.");
+      checkTabName(name);
+      const t: BudgetTab = { id: uid(), budget_id: budgetId, name, created_by: user.id, created_at: now(), updated_at: now() };
+      db.budgetTabs.push(t);
+      save(db);
+      return t;
+    },
+    async renameBudgetTab(id, name) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      const t = db.budgetTabs.find((x) => x.id === id);
+      if (!t) throw new RepoError("La pestaña no existe.");
+      checkTabName(name);
+      Object.assign(t, { name, updated_at: now() });
+      save(db);
+    },
+    async deleteBudgetTab(id) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      if (!db.budgetTabs.some((x) => x.id === id)) throw new RepoError("La pestaña no existe.");
+      db.budgetTabs = db.budgetTabs.filter((x) => x.id !== id);
+      db.budgetChecklists = db.budgetChecklists.filter((x) => x.tab_id !== id);
+      save(db);
+    },
+    async listBudgetChecklists(budgetId) {
+      const db = load();
+      const user = requireUser(db);
+      return isAdmin(user) ? db.budgetChecklists.filter((c) => c.budget_id === budgetId) : [];
+    },
+    async createBudgetChecklist(input) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      if (!db.budgets.some((b) => b.id === input.budget_id)) throw new RepoError("El presupuesto no existe.");
+      if (input.tab_id && !db.budgetTabs.some((t) => t.id === input.tab_id && t.budget_id === input.budget_id)) throw new RepoError("La pestaña no existe.");
+      checkBudgetChecklist(input);
+      const c: BudgetChecklist = { ...structuredClone(input), id: uid(), created_by: user.id, created_at: now(), updated_at: now() };
+      db.budgetChecklists.push(c);
+      save(db);
+      return c;
+    },
+    async updateBudgetChecklist(id, input) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      const c = db.budgetChecklists.find((x) => x.id === id);
+      if (!c) throw new RepoError("La lista no existe.");
+      checkBudgetChecklist(input);
+      Object.assign(c, structuredClone(input), { updated_at: now() });
+      save(db);
+    },
+    async deleteBudgetChecklist(id) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      if (!db.budgetChecklists.some((x) => x.id === id)) throw new RepoError("La lista no existe.");
+      db.budgetChecklists = db.budgetChecklists.filter((x) => x.id !== id);
       save(db);
     },
 
