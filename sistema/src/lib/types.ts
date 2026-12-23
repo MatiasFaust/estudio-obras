@@ -414,12 +414,30 @@ export interface PermitFile {
   office: PermitOffice | null;
   task: PermitTask | null;
   notes: string;
+  /** Fecha de ingreso a la Intendencia ("2026-11-19") */
+  entered_on: string | null;
+  /** Último movimiento: lo pone la base al cambiar oficina o tarea (o se pone a mano) */
+  moved_on: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export type PermitFileInput = Omit<PermitFile, "id" | "created_by" | "created_at" | "updated_at">;
+
+/** Una línea del historial de un expediente: lo escribe la base al crearlo y al cambiar oficina o tarea */
+export interface PermitFileMove {
+  id: number;
+  permit_file_id: string;
+  kind: "creado" | "cambio";
+  old_office: PermitOffice | null;
+  old_task: PermitTask | null;
+  office: PermitOffice | null;
+  task: PermitTask | null;
+  actor_id: string | null;
+  actor_name: string | null;
+  created_at: string;
+}
 
 /** Ficha de una zona del Plan Local: lo que el estudio va anotando (FOS, alturas, retiros…). Todo texto libre */
 export interface ZoneRules {

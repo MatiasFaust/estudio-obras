@@ -11,10 +11,8 @@ const SEED = join(ROOT, 'seed.sql');
 let fails = 0;
 const check = (c, msg) => { if (!c) fails++; console.log((c ? 'OK   ' : 'FAIL ') + msg); };
 
-const db = new PGlite();
-
 // --- Simulación mínima de Supabase
-await db.exec(`
+const SUPABASE = `
   create role authenticated nologin;
   create role anon nologin;
   create schema auth;
@@ -26,7 +24,10 @@ await db.exec(`
   grant usage on schema auth to authenticated;
   grant execute on all functions in schema auth to authenticated;
   create publication supabase_realtime;
-`);
+`;
+
+const db = new PGlite();
+await db.exec(SUPABASE);
 
 for (const file of MIGRATIONS) await db.exec(readFileSync(file, 'utf8'));
 await db.exec(`
@@ -255,6 +256,37 @@ await as(ADMIN, `delete from budgets where id = '${tmpBudget}'`);
 const kept = (await as(ADMIN, `select budget_id, budget_number from permit_files where id = '${tmpPf}'`)).rows[0];
 check(kept && kept.budget_id === null && kept.budget_number === '2199', 'expedientes: si se borra el presupuesto, el expediente queda con sus datos');
 
+// Expedientes con fechas: ingreso, último movimiento (solo, al cambiar oficina o tarea) e historial
+const todayUy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Montevideo' }).format(new Date());
+const dates = async (id) => {
+  const r = (await as(ADMIN, `select entered_on::text as entered, moved_on::text as moved from permit_files where id = '${id}'`)).rows[0];
+  return { entered: r.entered, moved: r.moved };
+};
+const moves = (id, user = ADMIN) => as(user, `select kind, old_office, old_task, office, task, actor_id from permit_file_moves where permit_file_id = '${id}' order by id`).then((r) => r.rows);
+const dNew = (await as(ADMIN, `insert into permit_files (client_name, office, task) values ('Fechas', 'edificaciones', 'grafico_veraz') returning id`)).rows[0].id;
+check((await dates(dNew)).entered === null && (await dates(dNew)).moved === todayUy, `expedientes: uno nuevo sin fechas queda con último movimiento hoy en Uruguay (${JSON.stringify(await dates(dNew))}, hoy ${todayUy})`);
+const dIn = (await as(ADMIN, `insert into permit_files (client_name, entered_on) values ('Con ingreso', '2026-03-10') returning id`)).rows[0].id;
+check(JSON.stringify(await dates(dIn)) === '{"entered":"2026-03-10","moved":"2026-03-10"}', `expedientes: con fecha de ingreso, el último movimiento arranca ese día (${JSON.stringify(await dates(dIn))})`);
+const m0 = await moves(dNew);
+check(m0.length === 1 && m0[0].kind === 'creado' && m0[0].office === 'edificaciones' && m0[0].task === 'grafico_veraz' && m0[0].actor_id === ADMIN, `expedientes: el historial anota quién lo creó y cómo (${JSON.stringify(m0)})`);
+await as(ADMIN, `update permit_files set notes = 'solo una nota', entered_on = '2026-01-05' where id = '${dIn}'`);
+check((await dates(dIn)).moved === '2026-03-10' && (await moves(dIn)).length === 1, 'expedientes: cambiar notas o el ingreso no cuenta como movimiento');
+await as(ADMIN, `update permit_files set task = 'levantar_observaciones' where id = '${dIn}'`);
+const m1 = await moves(dIn);
+check((await dates(dIn)).moved === todayUy, `expedientes: al cambiar la tarea, el último movimiento pasa a hoy (${(await dates(dIn)).moved})`);
+check(m1.length === 2 && m1[1].kind === 'cambio' && m1[1].old_task === null && m1[1].task === 'levantar_observaciones' && m1[1].actor_id === ADMIN, `expedientes: el historial anota el cambio de tarea, de qué a qué y quién (${JSON.stringify(m1[1])})`);
+await as(ADMIN, `update permit_files set office = 'planeamiento_urbano', moved_on = '2026-04-02' where id = '${dIn}'`);
+check((await dates(dIn)).moved === '2026-04-02' && (await moves(dIn)).at(-1).old_office === null && (await moves(dIn)).at(-1).office === 'planeamiento_urbano', 'expedientes: si al cambiar ponen la fecha a mano, queda esa fecha');
+await as(ADMIN, `update permit_files set office = 'planeamiento_urbano', task = 'levantar_observaciones' where id = '${dIn}'`);
+check((await moves(dIn)).length === 3, 'expedientes: volver a guardar lo mismo no suma al historial');
+check((await moves(dIn, ARQ)).length === 0, 'expedientes: el arquitecto NO ve el historial');
+check(!!(await fails_(ADMIN, `insert into permit_file_moves (permit_file_id, office) values ('${dIn}', 'edificaciones')`)), 'expedientes: el historial no se escribe a mano');
+await as(ADMIN, `update permit_file_moves set task = 'terminado' where permit_file_id = '${dIn}'`);
+await as(ADMIN, `delete from permit_file_moves where permit_file_id = '${dIn}'`);
+check((await moves(dIn)).length === 3 && (await moves(dIn)).every((m) => m.task !== 'terminado'), 'expedientes: el historial no se cambia ni se borra a mano');
+await as(ADMIN, `delete from permit_files where id = '${dIn}'`);
+check((await db.query(`select count(*)::int as n from permit_file_moves where permit_file_id = '${dIn}'`)).rows[0].n === 0, 'expedientes: al eliminar el expediente se va su historial');
+
 // Pestañas de los presupuestos y sus check lists: solo administradores, y se van con el presupuesto
 const tabBudget = (await as(ADMIN, `insert into budgets (kind, number, price) values ('manual', '2300', 1000) returning id`)).rows[0].id;
 const tabOther = (await as(ADMIN, `insert into budgets (kind, number, price) values ('manual', '2301', 1000) returning id`)).rows[0].id;
@@ -362,6 +394,22 @@ check((await db.query(`select count(*)::int as n from dev_leases where id = '${l
 // Seed visible
 const seedCount = (await as(ADMIN, `select count(*)::int as n from projects where name like '%(DEMO)%'`)).rows[0].n;
 check(seedCount > 0, `seed: ${seedCount} obras ficticias marcadas (DEMO)`);
+
+// La migración de fechas de los expedientes no cambia los que ya estaban cargados
+const FECHAS = MIGRATIONS.find((m) => m.includes('20261221000001_expedientes_fechas'));
+const prev = new PGlite();
+await prev.exec(SUPABASE);
+for (const file of MIGRATIONS.filter((m) => m < FECHAS)) await prev.exec(readFileSync(file, 'utf8'));
+await prev.exec(`insert into permit_files (client_name, file_number, office, task, notes, created_at, updated_at)
+  values ('Expediente viejo', '21/0147/2025', 'planeamiento_urbano', 'levantar_observaciones', 'PU 12/11', '2026-11-19 10:00-03', '2026-11-19 10:00-03')`);
+const COLS = 'id, client_name, file_number, office, task, notes, created_at::text as created, updated_at::text as updated';
+const before = (await prev.query(`select ${COLS} from permit_files`)).rows;
+await prev.exec(readFileSync(FECHAS, 'utf8'));
+const after = (await prev.query(`select ${COLS}, entered_on, moved_on from permit_files`)).rows;
+const histOld = (await prev.query('select count(*)::int as n from permit_file_moves')).rows[0].n;
+check(after.length === 1 && Object.keys(before[0]).every((k) => before[0][k] === after[0][k]) && after[0].entered_on === null && after[0].moved_on === null && histOld === 0,
+  `expedientes: la migración de fechas no cambia los que ya estaban (quedan sin fechas ni historial) (${JSON.stringify(after[0])})`);
+await prev.close();
 
 console.log(fails ? `${fails} pruebas SQL fallaron` : 'Todas las pruebas SQL pasaron');
 process.exit(fails ? 1 : 0);

@@ -1,6 +1,6 @@
 import { STATUS } from "../constants";
 import { convertAmount, formatMoney } from "../format";
-import { isLeaseActive, leaseLastDay } from "../dev";
+import { isLeaseActive, leaseLastDay, today } from "../dev";
 import { hasArq, isAdmin, isDevAdmin, isDevMember, isStaff } from "../permissions";
 import type {
   Activity, Budget, BudgetChecklist, BudgetTab, Checklist, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
@@ -78,6 +78,12 @@ function load(): DemoDB {
         db.permitFiles = createPermitDemoData();
         localStorage.setItem(DB_KEY, JSON.stringify(db));
       }
+      // ...y antes de las fechas y el historial de los expedientes (quedan sin fechas, como en la base)
+      for (const f of db.permitFiles) {
+        f.entered_on ??= null;
+        f.moved_on ??= null;
+      }
+      db.permitFileMoves ??= [];
       // ...y antes de las fichas de zonas y las notas de padrones
       db.zoneRules ??= [];
       db.parcelNotes ??= [];
@@ -206,6 +212,15 @@ function checkBudget(b: Partial<Budget>) {
   if (neg(b.price) || neg(b.expenses_amount) || neg(b.wages_amount) || neg(b.wages_days) || (b.responsible?.length ?? 0) > 160) {
     throw new RepoError("Algún dato no cumple las validaciones.");
   }
+}
+
+/** Como el trigger de la base: una línea en el historial al crear el expediente (before = null) o al cambiar oficina o tarea */
+function logPermitMove(db: DemoDB, f: PermitFile, before: Pick<PermitFile, "office" | "task"> | null, actorId: string) {
+  const id = Math.max(0, ...db.permitFileMoves.map((m) => m.id)) + 1;
+  db.permitFileMoves.push({
+    id, permit_file_id: f.id, kind: before ? "cambio" : "creado", old_office: before?.office ?? null, old_task: before?.task ?? null,
+    office: f.office, task: f.task, actor_id: actorId, created_at: now(),
+  });
 }
 
 /** Mismas validaciones que la base para los expedientes */
@@ -804,8 +819,13 @@ export function createDemoRepo(): Repo {
       const user = requireUser(db);
       if (!isAdmin(user)) deny();
       checkPermitFile(input);
-      const f: PermitFile = { ...input, id: uid(), created_by: user.id, created_at: now(), updated_at: now() };
+      // Como el trigger de la base: el último movimiento arranca con la fecha puesta, la de ingreso o hoy
+      const entered_on = input.entered_on ?? null;
+      const f: PermitFile = {
+        ...input, entered_on, moved_on: input.moved_on ?? entered_on ?? today(), id: uid(), created_by: user.id, created_at: now(), updated_at: now(),
+      };
       db.permitFiles.push(f);
+      logPermitMove(db, f, null, user.id);
       save(db);
       return f;
     },
@@ -817,7 +837,12 @@ export function createDemoRepo(): Repo {
       if (!f) throw new RepoError("El expediente no existe.");
       const next = { ...f, ...input, updated_at: now() };
       checkPermitFile(next);
+      const moved = next.office !== f.office || next.task !== f.task;
+      // Al cambiar oficina o tarea, el último movimiento es hoy, salvo que lo hayan puesto a mano en el mismo cambio
+      if (moved && next.moved_on === f.moved_on) next.moved_on = today();
+      const before = { office: f.office, task: f.task };
       Object.assign(f, next);
+      if (moved) logPermitMove(db, f, before, user.id);
       save(db);
     },
     async deletePermitFile(id) {
@@ -826,7 +851,17 @@ export function createDemoRepo(): Repo {
       if (!isAdmin(user)) deny();
       if (!db.permitFiles.some((x) => x.id === id)) throw new RepoError("El expediente no existe.");
       db.permitFiles = db.permitFiles.filter((x) => x.id !== id);
+      db.permitFileMoves = db.permitFileMoves.filter((m) => m.permit_file_id !== id);
       save(db);
+    },
+    async listPermitFileMoves(fileId) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) return [];
+      return db.permitFileMoves
+        .filter((m) => m.permit_file_id === fileId)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+        .map((m) => ({ ...m, actor_name: db.profiles.find((p) => p.id === m.actor_id)?.full_name ?? null }));
     },
 
     // ---------------- Mapa: fichas de zonas y notas de padrones ----------------

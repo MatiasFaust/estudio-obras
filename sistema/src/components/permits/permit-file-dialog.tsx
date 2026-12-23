@@ -8,13 +8,16 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/common/field";
 import { SimpleSelect } from "@/components/common/simple-select";
-import { useAction, useRepo } from "@/lib/data/hooks";
-import { matches } from "@/lib/format";
-import type { Budget, PermitFile, PermitFileInput, PermitOffice, PermitTask } from "@/lib/types";
-import { OFFICE_OPTIONS, TASK_OPTIONS } from "./permit-status";
+import { useAction, useClients, usePermitFileMoves, useProjects, useRepo } from "@/lib/data/hooks";
+import { today } from "@/lib/dev";
+import { formatDateTime, matches } from "@/lib/format";
+import type { Budget, PermitFile, PermitFileInput, PermitFileMove, PermitOffice, PermitTask } from "@/lib/types";
+import { ContactLinks } from "./contact-links";
+import { clientOfPermit, OFFICE_OPTIONS, PERMIT_OFFICES, PERMIT_TASKS, TASK_OPTIONS } from "./permit-status";
 
 const EMPTY: PermitFileInput = {
   budget_id: null, budget_number: "", padron: "", client_name: "", service: "", file_number: "", office: null, task: null, notes: "",
+  entered_on: null, moved_on: null,
 };
 
 /** Lo que se copia del presupuesto al expediente */
@@ -29,11 +32,22 @@ const fromBudget = (b: Budget): Partial<PermitFileInput> => ({
 export function PermitFileDialog({ file, budgets, onClose }: { file: PermitFile | null; budgets: Budget[]; onClose: () => void }) {
   const repo = useRepo();
   const { run, pending } = useAction();
+  const clients = useClients();
+  const projects = useProjects();
   const [f, setF] = useState<PermitFileInput>(() => (file ? { ...file } : EMPTY));
+  const [movedTouched, setMovedTouched] = useState(false);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof PermitFileInput>(k: K, v: PermitFileInput[K]) => setF((x) => ({ ...x, [k]: v }));
+  // Al cambiar la oficina o la tarea de uno que ya existe, el último movimiento pasa a hoy (como hace la base),
+  // salvo que hayan puesto la fecha a mano
+  const setState = (patch: Partial<Pick<PermitFileInput, "office" | "task">>) => setF((x) => {
+    const next = { ...x, ...patch };
+    if (file && !movedTouched) next.moved_on = next.office !== file.office || next.task !== file.task ? today() : file.moved_on;
+    return next;
+  });
   const linked = f.budget_id ? budgets.find((b) => b.id === f.budget_id) : undefined;
+  const client = clientOfPermit(f, clients.data ?? [], budgets, projects.data ?? []);
   const found = search.trim()
     ? budgets.filter((b) => matches(search, b.number, b.client_name, b.padron, b.service)).slice(0, 8)
     : [];
@@ -105,6 +119,7 @@ export function PermitFileDialog({ file, budgets, onClose }: { file: PermitFile 
             </Field>
             <Field label="Cliente" htmlFor="ex-client">
               <Input id="ex-client" value={f.client_name} maxLength={160} onChange={(e) => set("client_name", e.target.value)} />
+              <ContactLinks client={client} />
             </Field>
           </div>
           <div className="grid items-start gap-3 sm:grid-cols-[1fr_180px]">
@@ -117,16 +132,30 @@ export function PermitFileDialog({ file, budgets, onClose }: { file: PermitFile 
           </div>
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <Field label="Oficina" optional>
-              <SimpleSelect value={f.office ?? ""} onChange={(v) => set("office", (v || null) as PermitOffice | null)} options={OFFICE_OPTIONS} placeholder="Sin definir" aria-label="Oficina" />
+              <SimpleSelect value={f.office ?? ""} onChange={(v) => setState({ office: (v || null) as PermitOffice | null })} options={OFFICE_OPTIONS} placeholder="Sin definir" aria-label="Oficina" />
             </Field>
             <Field label="Tarea" optional>
-              <SimpleSelect value={f.task ?? ""} onChange={(v) => set("task", (v || null) as PermitTask | null)} options={TASK_OPTIONS} placeholder="Sin definir" aria-label="Tarea" />
+              <SimpleSelect value={f.task ?? ""} onChange={(v) => setState({ task: (v || null) as PermitTask | null })} options={TASK_OPTIONS} placeholder="Sin definir" aria-label="Tarea" />
+            </Field>
+          </div>
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <Field label="Fecha de ingreso" htmlFor="ex-entered" optional hint="Cuándo entró a la Intendencia.">
+              <Input id="ex-entered" type="date" value={f.entered_on ?? ""} onChange={(e) => set("entered_on", e.target.value || null)} />
+            </Field>
+            <Field
+              label="Último movimiento"
+              htmlFor="ex-moved"
+              optional
+              hint={file ? "Se pone sola al cambiar la oficina o la tarea." : "Si la dejás vacía, va la fecha de ingreso o la de hoy."}
+            >
+              <Input id="ex-moved" type="date" value={f.moved_on ?? ""} onChange={(e) => { setMovedTouched(true); set("moved_on", e.target.value || null); }} />
             </Field>
           </div>
           <Field label="Observaciones" htmlFor="ex-notes" optional>
             <Textarea id="ex-notes" rows={2} value={f.notes} maxLength={1000} onChange={(e) => set("notes", e.target.value)} />
           </Field>
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+          {file && <MovesHistory fileId={file.id} />}
 
           <DialogFooter>
             <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>
@@ -135,5 +164,45 @@ export function PermitFileDialog({ file, budgets, onClose }: { file: PermitFile 
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const officeLabel = (o: PermitOffice | null) => (o ? PERMIT_OFFICES[o] : "sin definir");
+const taskLabel = (t: PermitTask | null) => (t ? PERMIT_TASKS[t] : "sin definir");
+
+/** Qué pasó en una línea del historial: cómo se cargó, o qué cambió de qué a qué */
+function moveText(m: PermitFileMove): string {
+  if (m.kind === "creado") {
+    const state = [m.office && PERMIT_OFFICES[m.office], m.task && PERMIT_TASKS[m.task]].filter(Boolean).join(" · ");
+    return state ? `Lo cargó: ${state}` : "Lo cargó";
+  }
+  const parts: string[] = [];
+  if (m.office !== m.old_office) parts.push(`Oficina: ${officeLabel(m.old_office)} → ${officeLabel(m.office)}`);
+  if (m.task !== m.old_task) parts.push(`Tarea: ${taskLabel(m.old_task)} → ${taskLabel(m.task)}`);
+  return parts.join(" · ");
+}
+
+/** Historial del expediente: quién lo cargó y cada cambio de oficina o tarea, lo más nuevo arriba */
+function MovesHistory({ fileId }: { fileId: string }) {
+  const moves = usePermitFileMoves(fileId);
+  const rows = moves.data ?? [];
+  return (
+    <section className="grid gap-1.5" aria-label="Historial del expediente">
+      <h3 className="text-sm font-medium">Historial</h3>
+      {moves.isLoading ? (
+        <p className="text-xs text-muted-foreground">Cargando historial…</p>
+      ) : rows.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Todavía no hay cambios anotados. Desde ahora queda anotado cada cambio de oficina o de tarea, con quién lo hizo y cuándo.</p>
+      ) : (
+        <ol className="grid max-h-48 overflow-y-auto rounded-md border text-sm">
+          {rows.map((m) => (
+            <li key={m.id} className="border-b px-3 py-2 last:border-b-0">
+              <span className="block">{moveText(m)}</span>
+              <span className="block text-xs text-muted-foreground">{formatDateTime(m.created_at)}{m.actor_name ? ` · ${m.actor_name}` : ""}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

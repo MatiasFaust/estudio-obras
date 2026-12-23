@@ -69,6 +69,12 @@ export function usePermitFiles(enabled: boolean) {
   return useQuery({ queryKey: ["permit_files"], queryFn: () => repo.listPermitFiles(), enabled });
 }
 
+/** Historial de un expediente (null: ninguno abierto) */
+export function usePermitFileMoves(fileId: string | null) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["permit_file_moves", fileId], queryFn: () => repo.listPermitFileMoves(fileId!), enabled: !!fileId });
+}
+
 // ---- Mapa: fichas de zonas del Plan Local y notas de padrones ----
 
 export function useZoneRules() {

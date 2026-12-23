@@ -76,6 +76,13 @@ Implementado en la **Etapa 1**:
 - Las pantallas viven en `/desarrollo/*`. Los botones de arriba (`AreaSwitch`) solo aparecen si el usuario tiene acceso a los dos estudios, y `AppShell` redirige a quien entra a un área que no le corresponde.
 - El proyecto de Supabase `rfm-alquileres` (reservas de la página pública de RFM) es independiente y no se toca.
 
+**Expedientes** (migraciones `20261119000001_expedientes.sql`, `…02_expedientes_terminado.sql` y `20261221000001_expedientes_fechas.sql`):
+
+- `permit_files`: trámite en la Intendencia (copia número, padrón, cliente y servicio del presupuesto, o a mano), oficina, tarea, `entered_on` (ingreso) y `moved_on` (último movimiento). Solo administradores.
+- El trigger `permit_files_moved_on` pone `moved_on` en la fecha de hoy en Uruguay (`today_uy()`) cuando cambia la oficina o la tarea, salvo que el mismo cambio traiga otra fecha; al crear, la fecha dada, la de ingreso o hoy.
+- `permit_file_moves`: historial que escribe solo el trigger `permit_files_log_move` (al crear y en cada cambio de oficina o tarea, con lo de antes, lo nuevo y quién). Los administradores solo lo leen; se va con el expediente.
+- Pantalla: `app/(app)/expedientes/page.tsx` (tabla, filtros y "Quietos": sin terminar y más de `QUIET_DAYS` días sin moverse) y `components/permits/` (formulario con historial, estados, teléfono del cliente).
+
 **Pestañas de los presupuestos** (migración `20261218000001_presupuestos_pestanas.sql`):
 
 - `budget_tabs`: pestañas agregadas a un presupuesto (nombre). "Editor del presupuesto" y "Tareas" están siempre y no se guardan acá.

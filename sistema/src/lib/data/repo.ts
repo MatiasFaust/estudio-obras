@@ -1,7 +1,7 @@
 import type {
   Activity, Budget, BudgetChecklist, BudgetChecklistInput, BudgetInput, BudgetSettings, BudgetSettingsInput, BudgetTab, Checklist, ChecklistInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty,
   DevPropertyInput, DevRentPayment, DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput,
-  PermitFile, PermitFileInput, Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
+  PermitFile, PermitFileInput, PermitFileMove, Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
 } from "../types";
 
 export interface ActivityQuery {
@@ -83,6 +83,8 @@ export interface Repo {
   createPermitFile(input: PermitFileInput): Promise<PermitFile>;
   updatePermitFile(id: string, input: Partial<PermitFileInput>): Promise<void>;
   deletePermitFile(id: string): Promise<void>;
+  /** Historial de un expediente, lo más nuevo primero */
+  listPermitFileMoves(fileId: string): Promise<PermitFileMove[]>;
 
   // Mapa: fichas de las zonas del Plan Local y notas de los padrones (las ve el estudio de arquitectura;
   // las escriben arquitectos y administradores)

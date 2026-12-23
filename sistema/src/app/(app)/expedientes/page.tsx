@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ChevronDown, FolderOpen, Lock, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, FolderOpen, Hourglass, Lock, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -13,10 +13,13 @@ import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { SimpleSelect } from "@/components/common/simple-select";
+import { ContactLinks } from "@/components/permits/contact-links";
 import { PermitFileDialog } from "@/components/permits/permit-file-dialog";
-import { OFFICE_OPTIONS, PERMIT_OFFICES, PERMIT_TASKS, TASK_OPTIONS, TASK_ROW_COLOR } from "@/components/permits/permit-status";
-import { useAction, useBudgets, usePermitFiles, useRepo, useSession } from "@/lib/data/hooks";
-import { matches } from "@/lib/format";
+import {
+  clientOfPermit, daysLabel, daysStill, isQuiet, lastMove, OFFICE_OPTIONS, PERMIT_OFFICES, PERMIT_TASKS, QUIET_DAYS, TASK_OPTIONS, TASK_ROW_COLOR,
+} from "@/components/permits/permit-status";
+import { useAction, useBudgets, useClients, usePermitFiles, useProjects, useRepo, useSession } from "@/lib/data/hooks";
+import { formatDate, matches } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import type { PermitFile, PermitOffice, PermitTask } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,19 +42,25 @@ export default function PermitFilesPage() {
   const allowed = can.viewFinances(profile);
   const files = usePermitFiles(allowed);
   const budgets = useBudgets(allowed);
+  const clients = useClients();
+  const projects = useProjects();
   const [query, setQuery] = useState("");
   const [office, setOffice] = useState("");
   const [task, setTask] = useState("");
+  const [onlyQuiet, setOnlyQuiet] = useState(false);
   const [editing, setEditing] = useState<{ file: PermitFile | null; key: number } | null>(null);
   const [deleting, setDeleting] = useState<PermitFile | null>(null);
 
   if (!allowed) return <EmptyState icon={Lock} title="Sin permiso" description="Los expedientes son solo para administradores." />;
 
   const all = [...(files.data ?? [])].sort(byNumber);
+  const quietCount = all.filter((f) => isQuiet(f)).length;
   const rows = all.filter((f) =>
     (!office || (office === NONE ? !f.office : f.office === office))
     && (!task || (task === NONE ? !f.task : f.task === task))
+    && (!onlyQuiet || isQuiet(f))
     && matches(query, f.budget_number, f.padron, f.client_name, f.service, f.file_number, f.notes));
+  const clientOf = (f: PermitFile) => clientOfPermit(f, clients.data ?? [], budgets.data ?? [], projects.data ?? []);
   const label = (f: PermitFile) => f.file_number || f.client_name || "el expediente";
   const change = (f: PermitFile, patch: Partial<Pick<PermitFile, "office" | "task">>) => run(() => repo.updatePermitFile(f.id, patch));
 
@@ -70,6 +79,14 @@ export default function PermitFilesPage() {
         </div>
         <SimpleSelect value={office} onChange={setOffice} options={OFFICE_FILTER} placeholder="Todas las oficinas" className="w-52" aria-label="Filtrar por oficina" />
         <SimpleSelect value={task} onChange={setTask} options={TASK_FILTER} placeholder="Todas las tareas" className="w-56" aria-label="Filtrar por tarea" />
+        <Button
+          variant={onlyQuiet ? "default" : "outline"}
+          aria-pressed={onlyQuiet}
+          onClick={() => setOnlyQuiet((v) => !v)}
+          title={`Los que no están terminados y llevan más de ${QUIET_DAYS} días sin moverse`}
+        >
+          <Hourglass /> Quietos ({quietCount})
+        </Button>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground sm:ml-auto" aria-label="Colores">
           {Object.values(TASK_ROW_COLOR).map((c) => (
             <span key={c.label} className="inline-flex items-center gap-1.5"><span className={cn("size-3 rounded-sm", c.swatch)} /> {c.label}</span>
@@ -95,6 +112,8 @@ export default function PermitFilesPage() {
                 <TableHead rowSpan={2}>Cliente</TableHead>
                 <TableHead rowSpan={2} className="hidden md:table-cell">Servicio</TableHead>
                 <TableHead rowSpan={2}>Expediente</TableHead>
+                <TableHead rowSpan={2} className="hidden lg:table-cell">Ingreso</TableHead>
+                <TableHead rowSpan={2}>Último movimiento</TableHead>
                 <TableHead colSpan={2} className="h-8 border-l text-center">Estado</TableHead>
                 <TableHead rowSpan={2} className="w-12" />
               </TableRow>
@@ -114,10 +133,13 @@ export default function PermitFilesPage() {
                   <TableCell className="hidden tabular-nums sm:table-cell">{f.padron || "—"}</TableCell>
                   <TableCell className="max-w-48">
                     <span className="block truncate">{f.client_name || "—"}</span>
+                    <ContactLinks client={clientOf(f)} />
                     {f.notes && <span className="block truncate text-xs text-muted-foreground" title={f.notes}>{f.notes}</span>}
                   </TableCell>
                   <TableCell className="hidden max-w-48 truncate text-muted-foreground md:table-cell" title={f.service || undefined}>{f.service || "—"}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">{f.file_number || "—"}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap tabular-nums lg:table-cell">{formatDate(f.entered_on)}</TableCell>
+                  <TableCell className="whitespace-nowrap"><LastMove file={f} /></TableCell>
                   <TableCell className="border-l">
                     <ChoiceCell
                       value={f.office}
@@ -162,6 +184,23 @@ export default function PermitFilesPage() {
         onConfirm={() => run(() => repo.deletePermitFile(deleting!.id), "Expediente eliminado")}
       />
     </>
+  );
+}
+
+/** Fecha del último movimiento y hace cuánto; en ámbar si lleva más de 30 días quieto sin estar terminado */
+function LastMove({ file }: { file: PermitFile }) {
+  const last = lastMove(file);
+  const days = daysStill(file);
+  if (!last || days === null) return <span className="text-muted-foreground" title="Sin fechas: se ponen al editarlo o al cambiar la oficina o la tarea">—</span>;
+  const quiet = isQuiet(file);
+  return (
+    <div data-quiet={quiet || undefined} title={quiet ? `Lleva más de ${QUIET_DAYS} días sin moverse` : undefined}>
+      <span className="block tabular-nums">{formatDate(last)}</span>
+      <span className={cn("flex items-center gap-1 text-xs", quiet ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+        {quiet && <Hourglass className="size-3" aria-hidden />}
+        {daysLabel(days)}
+      </span>
+    </div>
   );
 }
 

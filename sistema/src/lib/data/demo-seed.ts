@@ -1,6 +1,6 @@
 import type {
   Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, ChecklistItem, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote,
-  Payment, PermitFile, Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
+  Payment, PermitFile, PermitFileMove, Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
 } from "../types";
 
 // DATOS FICTICIOS para el modo demostración. Ninguna persona, cliente u obra es real.
@@ -22,6 +22,8 @@ export interface DemoDB {
   budgets: Budget[];
   budgetSettings: BudgetSettings;
   permitFiles: PermitFile[];
+  /** Sin actor_name: se completa al listar */
+  permitFileMoves: Omit<PermitFileMove, "actor_name">[];
   zoneRules: ZoneRules[];
   /** Sin author_name: se completa al listar */
   parcelNotes: Omit<ParcelNote, "author_name">[];
@@ -30,17 +32,41 @@ export interface DemoDB {
   budgetChecklists: BudgetChecklist[];
 }
 
-/** Expedientes ficticios: uno armado desde el presupuesto 2094 y uno viejo cargado a mano */
+/** Fecha local de hace `n` días ("2026-12-21") */
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const stampAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+/**
+ * Expedientes ficticios: uno armado desde el presupuesto 2094, que se movió hace poco, y uno viejo
+ * cargado a mano, que lleva más de 30 días quieto
+ */
 export function createPermitDemoData(): PermitFile[] {
   const at = new Date().toISOString();
   return [
     {
       id: "e1", budget_id: "b1", budget_number: "2094", padron: "0001", client_name: "Familia Ejemplo Acosta", service: "Proyecto de vivienda",
-      file_number: "21/0101/2026", office: "planeamiento_urbano", task: "grafico_veraz", notes: "", created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
+      file_number: "21/0101/2026", office: "planeamiento_urbano", task: "grafico_veraz", notes: "", entered_on: daysAgo(60), moved_on: daysAgo(10),
+      created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
     },
     {
       id: "e2", budget_id: null, budget_number: "", padron: "0002", client_name: "Cliente Viejo Demo", service: "Regularización",
-      file_number: "21/0050/2025", office: "edificaciones", task: "inspeccion_final", notes: "Cargado a mano (demo).", created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
+      file_number: "21/0050/2025", office: "edificaciones", task: "inspeccion_final", notes: "Cargado a mano (demo).", entered_on: daysAgo(200), moved_on: daysAgo(45),
+      created_by: DEMO_USERS.admin, created_at: at, updated_at: at,
+    },
+  ];
+}
+
+/** Historial del expediente e1: se creó en Edificaciones y hace 10 días pasó a Planeamiento Urbano */
+export function createPermitMovesDemoData(): DemoDB["permitFileMoves"] {
+  return [
+    { id: 1, permit_file_id: "e1", kind: "creado", old_office: null, old_task: null, office: "edificaciones", task: null, actor_id: DEMO_USERS.admin, created_at: stampAgo(60) },
+    {
+      id: 2, permit_file_id: "e1", kind: "cambio", old_office: "edificaciones", old_task: null, office: "planeamiento_urbano", task: "grafico_veraz",
+      actor_id: DEMO_USERS.arquitecto, created_at: stampAgo(10),
     },
   ];
 }
@@ -332,6 +358,7 @@ export function createDemoData(): DemoDB {
     ...createDevDemoData(),
     ...createBudgetDemoData(),
     permitFiles: createPermitDemoData(),
+    permitFileMoves: createPermitMovesDemoData(),
     zoneRules: [],
     parcelNotes: [],
     checklists: createChecklistDemoData(),

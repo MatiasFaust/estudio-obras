@@ -2,7 +2,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase/client";
 import type {
   Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile,
-  Profile, Project, Stage, ZoneRules,
+  PermitFileMove, Profile, Project, Stage, ZoneRules,
 } from "../types";
 import { RepoError, type Repo } from "./repo";
 
@@ -255,6 +255,13 @@ export function createSupabaseRepo(): Repo {
     },
     async deletePermitFile(id) {
       await run(sb.from("permit_files").delete().eq("id", id).select().single());
+    },
+    async listPermitFileMoves(fileId) {
+      const rows = (await run(
+        sb.from("permit_file_moves").select("*, actor:profiles(full_name)").eq("permit_file_id", fileId)
+          .order("created_at", { ascending: false }).order("id", { ascending: false }),
+      )) as (Omit<PermitFileMove, "actor_name"> & { actor: { full_name: string } | null })[];
+      return rows.map(({ actor, ...r }) => ({ ...r, actor_name: actor?.full_name ?? null }));
     },
 
     // Mapa: fichas de zonas y notas de padrones
