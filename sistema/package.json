@@ -11,7 +11,7 @@
     "lint": "eslint src",
     "typecheck": "next typegen && tsc --noEmit",
     "test:db": "node tests/db.test.mjs",
-    "test:e2e": "node tests/e2e-demo.cjs && node tests/e2e-pestanas.cjs && node tests/e2e-expedientes.cjs",
+    "test:e2e": "node tests/e2e-demo.cjs && node tests/e2e-pestanas.cjs && node tests/e2e-expedientes.cjs && node tests/e2e-copia.cjs",
     "check": "npm run typecheck && npm run lint && npm run test:db"
   },
   "dependencies": {
@@ -29,6 +29,7 @@
     "cmdk": "^1.1.1",
     "cn": "^0.4.0",
     "date-fns": "^4.4.0",
+    "fflate": "0.8.3",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.55.0",
     "next": "16.4.5",

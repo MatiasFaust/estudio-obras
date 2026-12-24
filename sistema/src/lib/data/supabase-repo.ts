@@ -4,6 +4,7 @@ import type {
   Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile,
   PermitFileMove, Profile, Project, Stage, ZoneRules,
 } from "../types";
+import { BACKUP_TABLES, type BackupRow } from "./backup-tables";
 import { RepoError, type Repo } from "./repo";
 
 /** Traduce errores de PostgreSQL / RLS a mensajes comprensibles */
@@ -376,6 +377,20 @@ export function createSupabaseRepo(): Repo {
       if (projectId) q = q.eq("project_id", projectId);
       const rows = (await run(q)) as (Omit<Activity, "actor_name"> & { actor: { full_name: string } | null })[];
       return rows.map(({ actor, ...r }) => ({ ...r, actor_name: actor?.full_name ?? null }));
+    },
+
+    async exportTable(table) {
+      // Supabase devuelve hasta 1000 filas por pedido: se piden de a tandas hasta tenerlas todas
+      const rows: BackupRow[] = [];
+      for (;;) {
+        let q = sb.from(table).select("*", { count: "exact" });
+        for (const column of BACKUP_TABLES[table]) q = q.order(column);
+        const { data, error, count } = await q.range(rows.length, rows.length + 999);
+        if (error) fail(error);
+        rows.push(...(data as BackupRow[]));
+        if (count === null || (!data.length && rows.length < count)) throw new RepoError("La copia quedó incompleta. Volvé a intentar.");
+        if (rows.length >= count) return rows;
+      }
     },
 
     subscribe(onChange) {

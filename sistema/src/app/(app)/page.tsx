@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
+import { BackupCard } from "@/components/backup/backup-card";
 import { ClientDialog } from "@/components/clients/client-dialog";
 import { ActivityList } from "@/components/common/activity-list";
 import { ProgressBar } from "@/components/common/progress-bar";
@@ -129,6 +130,7 @@ export default function DashboardPage() {
       </div>
 
       {can.viewFinances(profile) && <PendingPayments />}
+      {can.viewFinances(profile) && <BackupCard />}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card size="sm" className="lg:col-span-2">

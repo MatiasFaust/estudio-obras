@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { SimpleSelect } from "@/components/common/simple-select";
-import { BUDGET_PAYING } from "@/components/budgets/budget-status";
+import { mainBudget } from "@/components/budgets/budget-status";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { useBudgets, useClients, usePayments, useProfiles, useProjects, useSession } from "@/lib/data/hooks";
 import { formatDate, formatMoney, matches, totalsByCurrency } from "@/lib/format";
@@ -30,12 +30,6 @@ function periodPrefix(period: string): string {
   if (period === "mes-anterior") return format(subMonths(now, 1), "yyyy-MM");
   if (period === "anio") return format(now, "yyyy");
   return "";
-}
-
-/** De una obra con varios presupuestos, el que se está cobrando (aceptado o en curso), o el último */
-function mainBudget(list: Budget[]): Budget | undefined {
-  const live = list.filter((b) => b.status !== "rechazado");
-  return live.find((b) => BUDGET_PAYING.includes(b.status)) ?? live[0] ?? list[0];
 }
 
 /** Historial de pagos: todos los cobros de los presupuestos, quién pagó y cuánto */

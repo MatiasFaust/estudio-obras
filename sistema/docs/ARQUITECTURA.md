@@ -95,6 +95,15 @@ Implementado en la **Etapa 1**:
 - `checklists`: título, para qué cliente u obra es (texto libre), observaciones e `items` (JSON: `[{ id, text, done, heading }]`; `heading` es un título de sección, que no se marca). Hasta 300 renglones.
 - Pantallas en `/documentos` (listado con título y fecha, sin cliente ni avance; con imprimir, duplicar y eliminar) y `/documentos/[id|nueva]` (editor). Se imprime con `window.print()`: la hoja (`components/documents/checklist-sheet.tsx`) está escondida en pantalla y es lo único que se ve al imprimir.
 
+**Copia de seguridad** (sin migración; ver [RESPALDOS.md](RESPALDOS.md)):
+
+- `src/lib/data/backup-tables.ts`: las tablas que entran, con su clave y en orden de restauración. **Al agregar una tabla en una migración hay que sumarla ahí** (`npm run test:db` falla si falta). `Repo.exportTable` lee cada una completa, de a 1000 filas.
+- `components/backup/backup-file.ts` arma el Excel en el navegador: Resumen, una hoja por sección para leer y "Datos para restaurar", con cada registro completo en JSON (partido en celdas de 30.000 letras). `src/lib/xlsx.ts` escribe el `.xlsx` (con `fflate`, que ya usaba el generador de PDF).
+- `components/backup/backup-card.tsx`: el renglón del Panel. La fecha de la última copia se guarda en cada navegador (`estudio-ultima-copia`).
+- `scripts/restaurar-copia.mjs`: lee el Excel y arma el SQL que agrega lo que falte.
+
+**Buscador global** (`components/layout/global-search.tsx`): usa las mismas consultas que las pantallas. Un expediente se abre con `/expedientes?ver=<id>`.
+
 Planificado (cada etapa agrega su migración):
 
 | Etapa | Tablas |

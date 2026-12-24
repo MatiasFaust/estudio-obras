@@ -88,7 +88,7 @@ export async function canWrite(dir: Folder): Promise<boolean> {
 }
 
 /** Guarda el archivo en la carpeta (si ya existe uno con ese nombre, lo reemplaza) */
-export async function writeFile(dir: Folder, name: string, blob: Blob) {
+export async function writeFile(dir: FileSystemDirectoryHandle, name: string, blob: Blob) {
   const file = await dir.getFileHandle(name, { create: true });
   const out = await file.createWritable();
   await out.write(blob);

@@ -4,6 +4,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { restoreSql } from '../scripts/restaurar-copia.mjs';
 
 const ROOT = join(import.meta.dirname, '..', 'supabase');
 const MIGRATIONS = readdirSync(join(ROOT, 'migrations')).filter((f) => f.endsWith('.sql')).sort().map((f) => join(ROOT, 'migrations', f));
@@ -394,6 +395,49 @@ check((await db.query(`select count(*)::int as n from dev_leases where id = '${l
 // Seed visible
 const seedCount = (await as(ADMIN, `select count(*)::int as n from projects where name like '%(DEMO)%'`)).rows[0].n;
 check(seedCount > 0, `seed: ${seedCount} obras ficticias marcadas (DEMO)`);
+
+// --- Copia de seguridad: entran todas las tablas, y con ella se recupera todo, igual que estaba
+// Las tablas de la copia y su clave, leídas de src/lib/data/backup-tables.ts
+const BACKUP_TABLES = Object.fromEntries([...readFileSync(join(ROOT, '..', 'src', 'lib', 'data', 'backup-tables.ts'), 'utf8')
+  .matchAll(/^ {2}(\w+): \[(.+)\],\r?$/gm)].map(([, t, key]) => [t, JSON.parse(`[${key}]`)]));
+const tableNames = (await db.query("select tablename from pg_tables where schemaname = 'public' order by 1")).rows.map((r) => r.tablename);
+// El contador de códigos de obra no se puede leer desde la página: se vuelve a calcular al restaurar
+const missing = tableNames.filter((t) => t !== 'project_code_counters' && !(t in BACKUP_TABLES));
+check(missing.length === 0, `copia: están todas las tablas de la base (faltan: ${missing.join(', ') || 'ninguna'})`);
+await as(ADMIN, "insert into notes (title, content, content_text, category) values ('Con ''comillas'' y ñandú', '{\"type\":\"doc\",\"a\":\"50 % \\\\ \\\"x\\\"\"}', E'dos\nrenglones', 'idea')");
+/** Todas las filas de todas las tablas, como las lee la página (JSON) y en el orden de su clave */
+const snapshot = async (from) => {
+  const out = {};
+  for (const [t, key] of Object.entries(BACKUP_TABLES)) out[t] = (await from.query(`select to_jsonb(t) as r from public.${t} t order by ${key.join(', ')}`)).rows.map((x) => x.r);
+  return out;
+};
+const copy = await snapshot(db);
+const filled = Object.entries(copy).filter(([, rows]) => rows.length).map(([t]) => t);
+const same = (a, b, view = (x) => x) => Object.keys(BACKUP_TABLES).filter((t) => JSON.stringify(a[t].map(view)) !== JSON.stringify(b[t].map(view)));
+const counter = async (from) => JSON.stringify((await from.query('select year, last from project_code_counters order by year')).rows);
+// Se borran por error un presupuesto y una obra (con lo que se va con ellos): vuelven, y lo demás no cambia.
+// Lo que seguía cargado y apuntaba a lo borrado quedó sin ese vínculo: como la copia solo agrega, no lo repone (docs/RESPALDOS.md)
+const unlinked = (row) => { const rest = { ...row }; for (const k of ['project_id', 'budget_id', 'updated_at']) delete rest[k]; return rest; };
+const lostProject = copy.projects.find((p) => copy.payments.some((x) => x.project_id === p.id)) ?? copy.projects[0];
+await db.exec(`delete from budgets where id = '${copy.budgets[0].id}'; delete from projects where id = '${lostProject.id}'`);
+const damaged = same(copy, await snapshot(db), unlinked);
+await db.exec(restoreSql(copy));
+// El historial de actividad suma las líneas de lo que se borró: eso está bien
+const now2 = await snapshot(db);
+now2.activity_log = now2.activity_log.filter((a) => copy.activity_log.some((x) => x.id === a.id));
+const restored = same(copy, now2, unlinked);
+check(damaged.includes('budgets') && damaged.includes('projects') && restored.length === 0, `copia: recupera lo que se borró por error y no cambia el resto (se había dañado: ${damaged.join(', ')}; distinto después: ${restored.join(', ') || 'nada'})`);
+// En una base nueva y vacía
+const fresh = new PGlite();
+await fresh.exec(SUPABASE);
+for (const file of MIGRATIONS) await fresh.exec(readFileSync(file, 'utf8'));
+// Las migraciones cargan la plantilla vacía de los presupuestos: la de la copia es la buena
+await fresh.exec('delete from budget_settings');
+await fresh.exec(restoreSql(copy));
+const different = same(copy, await snapshot(fresh));
+check(different.length === 0, `copia: en una base nueva queda todo igual (${filled.length} tablas con datos; distinto: ${different.join(', ') || 'nada'})`);
+check((await counter(fresh)) === (await counter(db)), `copia: los códigos de obra siguen desde donde estaban (${await counter(fresh)})`);
+await fresh.close();
 
 // La migración de fechas de los expedientes no cambia los que ya estaban cargados
 const FECHAS = MIGRATIONS.find((m) => m.includes('20261221000001_expedientes_fechas'));

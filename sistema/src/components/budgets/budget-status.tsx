@@ -1,4 +1,4 @@
-import type { BudgetKind, BudgetStatus } from "@/lib/types";
+import type { Budget, BudgetKind, BudgetStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Estado del presupuesto (en este orden aparecen en los filtros y selectores) */
@@ -15,6 +15,12 @@ export const BUDGET_STATUS_OPTIONS = Object.entries(BUDGET_STATUS).map(([value, 
 
 /** Estados en los que el presupuesto ya se está cobrando (con obra, su precio es el monto acordado) */
 export const BUDGET_PAYING: BudgetStatus[] = ["aceptado", "en_ejecucion", "finalizado"];
+
+/** De una obra con varios presupuestos (el más nuevo primero), el que se está cobrando (aceptado o en curso), o el último */
+export function mainBudget(list: Budget[]): Budget | undefined {
+  const live = list.filter((b) => b.status !== "rechazado");
+  return live.find((b) => BUDGET_PAYING.includes(b.status)) ?? live[0] ?? list[0];
+}
 
 export const BUDGET_KINDS: Record<BudgetKind, { label: string; short: string }> = {
   membretado: { label: "Con hoja membretada", short: "Membretado" },

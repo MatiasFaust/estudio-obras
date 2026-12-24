@@ -60,7 +60,7 @@ export function Topbar() {
 
       <AreaSwitch />
       <div className="flex min-w-0 flex-1 justify-center lg:justify-start">
-        {/* El buscador recorre obras, clientes y notas del estudio de arquitectura */}
+        {/* El buscador recorre presupuestos, expedientes, obras, clientes y notas del estudio de arquitectura */}
         {area === "arquitectura" && hasArq(profile) && <GlobalSearch />}
       </div>
 

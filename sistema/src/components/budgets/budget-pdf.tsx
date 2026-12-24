@@ -2,6 +2,7 @@
 
 import { Document, Image as PdfImage, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
 import type { Style } from "@react-pdf/stylesheet";
+import { downloadBlob } from "@/lib/download";
 import type { Budget, BudgetSettings } from "@/lib/types";
 import { longDate, money, parseMarks, priceLine, termAmount } from "./budget-text";
 import { GRAY, LetterheadFooter, LetterheadHeader, letterheadPage, printPdf, registerFonts } from "./letterhead";
@@ -139,15 +140,7 @@ export async function budgetPdfBlob(budget: Budget, settings: BudgetSettings): P
 
 /** Descarga el PDF */
 export async function downloadBudgetPdf(budget: Budget, settings: BudgetSettings) {
-  const blob = await budgetPdfBlob(budget, settings);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = budgetFileName(budget);
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadBlob(await budgetPdfBlob(budget, settings), budgetFileName(budget));
 }
 
 /** Abre el PDF en una pestaña nueva para verlo antes de descargarlo */

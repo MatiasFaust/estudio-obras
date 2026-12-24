@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { ChevronDown, FolderOpen, Hourglass, Lock, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,8 @@ export default function PermitFilesPage() {
   const [onlyQuiet, setOnlyQuiet] = useState(false);
   const [editing, setEditing] = useState<{ file: PermitFile | null; key: number } | null>(null);
   const [deleting, setDeleting] = useState<PermitFile | null>(null);
+  // Desde el buscador de arriba se entra con ?ver=<id>: se abre ese expediente
+  const viewing = useSearchParams().get("ver");
 
   if (!allowed) return <EmptyState icon={Lock} title="Sin permiso" description="Los expedientes son solo para administradores." />;
 
@@ -62,6 +65,12 @@ export default function PermitFilesPage() {
     && matches(query, f.budget_number, f.padron, f.client_name, f.service, f.file_number, f.notes));
   const clientOf = (f: PermitFile) => clientOfPermit(f, clients.data ?? [], budgets.data ?? [], projects.data ?? []);
   const label = (f: PermitFile) => f.file_number || f.client_name || "el expediente";
+  const linked = files.data?.find((f) => f.id === viewing);
+  const open = editing ?? (linked ? { file: linked, key: linked.id } : null);
+  const close = () => {
+    setEditing(null);
+    if (viewing) window.history.replaceState(null, "", window.location.pathname);
+  };
   const change = (f: PermitFile, patch: Partial<Pick<PermitFile, "office" | "task">>) => run(() => repo.updatePermitFile(f.id, patch));
 
   return (
@@ -175,7 +184,7 @@ export default function PermitFilesPage() {
         </div>
       )}
 
-      {editing && <PermitFileDialog key={editing.key} file={editing.file} budgets={budgets.data ?? []} onClose={() => setEditing(null)} />}
+      {open && <PermitFileDialog key={open.key} file={open.file} budgets={budgets.data ?? []} onClose={close} />}
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}

@@ -3,6 +3,7 @@ import type {
   DevPropertyInput, DevRentPayment, DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput,
   PermitFile, PermitFileInput, PermitFileMove, Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
 } from "../types";
+import type { BackupRow, BackupTable } from "./backup-tables";
 
 export interface ActivityQuery {
   projectId?: string;
@@ -131,6 +132,9 @@ export interface Repo {
 
   // Historial
   listActivity(query: ActivityQuery): Promise<Activity[]>;
+
+  /** Copia de seguridad: todas las filas de una tabla, tal como están guardadas (solo lee) */
+  exportTable(table: BackupTable): Promise<BackupRow[]>;
 
   /** Notifica cambios hechos por otros integrantes (tiempo real) */
   subscribe(onChange: (table: string) => void): () => void;

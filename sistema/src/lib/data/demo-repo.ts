@@ -9,6 +9,7 @@ import type {
 import {
   createBudgetDemoData, createChecklistDemoData, createDemoData, createDevDemoData, createPermitDemoData, DEMO_PROFILES, type DemoDB,
 } from "./demo-seed";
+import { isDevTable, type BackupRow, type BackupTable } from "./backup-tables";
 import { RepoError, type Repo } from "./repo";
 
 // Modo demostración: los datos ficticios se guardan en el navegador (localStorage)
@@ -1142,6 +1143,21 @@ export function createDemoRepo(): Repo {
         .filter((a) => a.entity_type !== "payment" || isAdmin(user))
         .filter((a) => isStaff(user) || (a.project_id !== null && canAccessProject(db, user, a.project_id)))
         .slice(0, limit);
+    },
+
+    // ---------------- Copia de seguridad ----------------
+    async exportTable(table) {
+      const db = load();
+      const user = requireUser(db);
+      if (isDevTable(table) ? !isDevAdmin(user) : !isAdmin(user)) return [];
+      const tables: Record<BackupTable, unknown[]> = {
+        profiles: db.profiles, clients: db.clients, projects: db.projects, project_members: db.members, project_stages: db.stages,
+        notes: db.notes, project_finances: db.finances, budget_settings: [db.budgetSettings], budgets: db.budgets, budget_tabs: db.budgetTabs,
+        budget_checklists: db.budgetChecklists, payments: db.payments, permit_files: db.permitFiles, permit_file_moves: db.permitFileMoves,
+        zone_rules: db.zoneRules, parcel_notes: db.parcelNotes, checklists: db.checklists, activity_log: db.activity,
+        dev_properties: db.devProperties, dev_tenants: db.devTenants, dev_leases: db.devLeases, dev_rent_payments: db.devPayments,
+      };
+      return tables[table] as BackupRow[];
     },
 
     subscribe(onChange) {
