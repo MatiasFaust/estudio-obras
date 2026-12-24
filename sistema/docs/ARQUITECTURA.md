@@ -102,6 +102,8 @@ Implementado en la **Etapa 1**:
 - `components/backup/backup-card.tsx`: el renglón del Panel. La fecha de la última copia se guarda en cada navegador (`estudio-ultima-copia`).
 - `scripts/restaurar-copia.mjs`: lee el Excel y arma el SQL que agrega lo que falte.
 
+**Pendientes de hoy** (sin migración): `components/dashboard/pending.ts` tiene las reglas de cada recuadro (funciones puras) y `pending-today.tsx` los muestra arriba en el Panel, solo a administradores. Usa las mismas consultas que las pantallas, más `Repo.listPendingBudgetChecklists`, que trae solo las listas con algo sin marcar.
+
 **Buscador global** (`components/layout/global-search.tsx`): usa las mismas consultas que las pantallas. Un expediente se abre con `/expedientes?ver=<id>`.
 
 Planificado (cada etapa agrega su migración):

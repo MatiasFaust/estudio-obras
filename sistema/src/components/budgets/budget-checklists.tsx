@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { EmptyState } from "@/components/common/empty-state";
 import { checklistCopy, checklistProgress, cleanChecklist, EMPTY_CHECKLIST, newItem } from "@/components/documents/checklist";
 import { ChecklistItems } from "@/components/documents/checklist-items";
-import { budgetChecklistsKey, useAction, useBudgetChecklists, useChecklists, useRepo } from "@/lib/data/hooks";
+import { budgetChecklistsKey, pendingChecklistsKey, useAction, useBudgetChecklists, useChecklists, useRepo } from "@/lib/data/hooks";
 import type { Budget, BudgetChecklist, BudgetTab, ChecklistItem } from "@/lib/types";
 import { PrintTasksButton } from "./print-tasks";
 
@@ -158,6 +158,7 @@ function BudgetChecklistCard({ list, isNew }: { list: BudgetChecklist; isNew: bo
         const key = budgetChecklistsKey(list.budget_id);
         await queryClient.cancelQueries({ queryKey: key });
         queryClient.setQueryData<BudgetChecklist[]>(key, (rows) => rows?.map((r) => (r.id === list.id ? { ...r, ...input } : r)));
+        void queryClient.invalidateQueries({ queryKey: pendingChecklistsKey });
         setSaved(JSON.stringify(input));
         setFailed(false);
       } catch (err) {

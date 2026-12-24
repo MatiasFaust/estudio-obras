@@ -113,6 +113,7 @@ El sistema necesita un servidor Node.js, por la protección de rutas con `proxy.
 - **Notas e ideas:** en cada obra y en "Ideas del estudio". Tienen editor con formato básico, categoría (idea, observación, pendiente, importante), autor y fecha, y se pueden buscar, filtrar, editar, resolver y eliminar.
 - **Pagos (solo administradores):** monto acordado por obra en pesos o dólares, registro de pagos (fecha, concepto, medio y comprobante), conversión con cotización cuando se paga en otra moneda, saldo y porcentaje pagado, resumen de lo que falta cobrar y franja "Por cobrar" en el panel. Migración: `supabase/migrations/20261013000001_pagos.sql`.
 - **Buscador global** (Ctrl + K): encuentra presupuestos y expedientes (administradores), obras, clientes y notas, respetando los permisos.
+- **Pendientes de hoy** (en el Panel, administradores): presupuestos sin respuesta, expedientes quietos, saldos por cobrar y tareas sin marcar.
 - **Copia de seguridad** (en el Panel, administradores): baja todos los datos en un Excel o lo guarda en Drive.
 - **Tiempo real:** los cambios de un integrante aparecen en las pantallas de los demás.
 - **Tema claro y oscuro**, y diseño adaptado a computadora, tablet y celular.

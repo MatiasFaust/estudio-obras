@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { addDays, parseISO } from "date-fns";
 import {
-  ArrowRight, Banknote, Building2, CalendarClock, ClipboardList, HardHat, Lightbulb, Map as MapIcon, PauseCircle, Plus, Users,
+  ArrowRight, Building2, CalendarClock, ClipboardList, HardHat, Lightbulb, Map as MapIcon, PauseCircle, Plus, Users,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
@@ -14,14 +14,12 @@ import { ActivityList } from "@/components/common/activity-list";
 import { ProgressBar } from "@/components/common/progress-bar";
 import { StatusDot } from "@/components/common/status-badge";
 import { StatusDistribution, TypeBars } from "@/components/dashboard/charts";
+import { PendingToday } from "@/components/dashboard/pending-today";
 import { NoteDialog } from "@/components/notes/note-dialog";
 import { STATUS } from "@/lib/constants";
-import { BUDGET_PAYING } from "@/components/budgets/budget-status";
-import { budgetAgreement, summarize } from "@/components/payments/summary";
-import { useBudgets, useClients, useFinances, useNotes, usePayments, useProjects, useSession } from "@/lib/data/hooks";
-import { formatDate, formatMoney, isOverdue } from "@/lib/format";
+import { useClients, useNotes, useProjects, useSession } from "@/lib/data/hooks";
+import { formatDate, isOverdue } from "@/lib/format";
 import { can } from "@/lib/permissions";
-import type { Currency } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Stat({ label, value, icon: Icon, href, tone }: {
@@ -34,43 +32,6 @@ function Stat({ label, value, icon: Icon, href, tone }: {
         <Icon className={cn("size-4", tone)} />
       </div>
       <div className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
-    </Link>
-  );
-}
-
-/** Saldo por cobrar (solo administradores) */
-function PendingPayments() {
-  const projects = useProjects();
-  const finances = useFinances(true);
-  const payments = usePayments(true);
-  const budgets = useBudgets(true);
-  if (!finances.data || !payments.data) return null;
-
-  const totals = new Map<Currency, number>();
-  const add = (s: ReturnType<typeof summarize>) => {
-    if (s.balance && s.balance > 0) totals.set(s.currency, (totals.get(s.currency) ?? 0) + s.balance);
-  };
-  for (const f of finances.data) {
-    if (projects.data?.find((p) => p.id === f.project_id)?.status === "archivada") continue;
-    add(summarize(f, payments.data.filter((p) => p.project_id === f.project_id)));
-  }
-  // Presupuestos aceptados sin obra: sus honorarios menos lo cobrado
-  for (const b of budgets.data ?? []) {
-    if (b.project_id || !BUDGET_PAYING.includes(b.status)) continue;
-    add(summarize(budgetAgreement(b), payments.data.filter((p) => p.budget_id === b.id)));
-  }
-
-  return (
-    <Link href="/pagos" className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-xl border bg-card px-4 py-3 text-sm transition-colors hover:border-foreground/20">
-      <span className="flex items-center gap-2 font-medium"><Banknote className="size-4 text-amber-600" /> Por cobrar</span>
-      {totals.size === 0 ? (
-        <span className="text-muted-foreground">No hay saldos pendientes.</span>
-      ) : (
-        [...totals.entries()].map(([cur, n]) => (
-          <span key={cur} className="text-base font-semibold tabular-nums text-amber-700 dark:text-amber-400">{formatMoney(n, cur)}</span>
-        ))
-      )}
-      <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">Ver presupuestos <ArrowRight className="size-3" /></span>
     </Link>
   );
 }
@@ -120,6 +81,8 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {can.viewFinances(profile) && <PendingToday />}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Obras activas" value={active.length} icon={HardHat} href="/obras" tone="text-emerald-600" />
         <Stat label="En planificación" value={byGroup("planificacion").length} icon={ClipboardList} href="/obras" tone="text-amber-600" />
@@ -129,7 +92,6 @@ export default function DashboardPage() {
         <Stat label="Clientes" value={(clients.data ?? []).filter((c) => !c.archived_at).length} icon={Users} href="/clientes" />
       </div>
 
-      {can.viewFinances(profile) && <PendingPayments />}
       {can.viewFinances(profile) && <BackupCard />}
 
       <div className="grid gap-4 lg:grid-cols-3">

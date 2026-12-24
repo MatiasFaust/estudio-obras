@@ -950,6 +950,11 @@ export function createDemoRepo(): Repo {
       const user = requireUser(db);
       return isAdmin(user) ? db.budgetChecklists.filter((c) => c.budget_id === budgetId) : [];
     },
+    async listPendingBudgetChecklists() {
+      const db = load();
+      const user = requireUser(db);
+      return isAdmin(user) ? db.budgetChecklists.filter((c) => c.items.some((i) => !i.done && !i.heading)) : [];
+    },
     async createBudgetChecklist(input) {
       const db = load();
       const user = requireUser(db);

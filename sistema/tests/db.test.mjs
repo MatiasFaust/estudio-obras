@@ -299,6 +299,10 @@ await as(ADMIN, `insert into budget_checklists (budget_id, title, items) values 
 await as(ADMIN, `insert into budget_checklists (budget_id, tab_id) values ('${tabBudget}', '${btab.id}')`);
 const tasks0 = (await as(ADMIN, `select title, tab_id, items->0->>'done' as d from budget_checklists where budget_id = '${tabBudget}' order by title`)).rows;
 check(tasks0.length === 2 && tasks0[0].title === '' && tasks0[0].tab_id === btab.id && tasks0[1].tab_id === null && tasks0[1].d === 'true', 'presupuesto: guarda listas en Tareas y en la pestaña');
+// Las del Panel: solo las que tienen algo sin marcar (la de arriba está toda marcada, y un título no cuenta)
+await as(ADMIN, `insert into budget_checklists (budget_id, title, items) values ('${tabOther}', 'Solo títulos', '[{"id":"t","text":"Planos","done":false,"heading":true}]'), ('${tabOther}', 'Falta algo', '[{"id":"t","text":"Planos","done":false,"heading":true},{"id":"b","text":"Timbre","done":false,"heading":false}]')`);
+const undone = (who) => as(who, `select title from budget_checklists where items @> '[{"done":false,"heading":false}]'`).then((q) => q.rows.map((x) => x.title).join());
+check((await undone(ADMIN)) === 'Falta algo' && (await undone(ARQ)) === '', 'presupuesto: el Panel pide solo las listas con algo sin marcar');
 check(!!(await fails_(ADMIN, `insert into budget_checklists (budget_id, tab_id) values ('${tabOther}', '${btab.id}')`)), 'presupuesto: una lista no puede ir a la pestaña de otro presupuesto');
 check(!!(await fails_(ADMIN, `insert into budget_checklists (budget_id, items) values ('${tabBudget}', '{"a":1}')`)), 'presupuesto: los ítems tienen que ser una lista');
 check((await as(ARQ, `select id from budget_tabs`)).rows.length === 0 && (await as(ARQ, `select id from budget_checklists`)).rows.length === 0, 'presupuesto: el arquitecto NO ve las pestañas ni las tareas');

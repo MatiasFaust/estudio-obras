@@ -105,6 +105,14 @@ export function useBudgetChecklists(budgetId: string | undefined) {
   return useQuery({ queryKey: budgetChecklistsKey(budgetId), queryFn: () => repo.listBudgetChecklists(budgetId!), enabled: !!budgetId });
 }
 
+export const pendingChecklistsKey = ["pending_checklists"];
+
+/** Las check lists con algo sin marcar, de todos los presupuestos */
+export function usePendingBudgetChecklists(enabled: boolean) {
+  const repo = useRepo();
+  return useQuery({ queryKey: pendingChecklistsKey, queryFn: () => repo.listPendingBudgetChecklists(), enabled });
+}
+
 /** Documentos (check lists): solo se consultan si el usuario es del equipo del estudio */
 export function useChecklists(enabled: boolean) {
   const repo = useRepo();

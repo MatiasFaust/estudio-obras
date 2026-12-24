@@ -102,6 +102,8 @@ export interface Repo {
   /** También elimina sus listas */
   deleteBudgetTab(id: string): Promise<void>;
   listBudgetChecklists(budgetId: string): Promise<BudgetChecklist[]>;
+  /** Las de todos los presupuestos que tienen algo sin marcar (para el Panel) */
+  listPendingBudgetChecklists(): Promise<BudgetChecklist[]>;
   createBudgetChecklist(input: BudgetChecklistInput): Promise<BudgetChecklist>;
   updateBudgetChecklist(id: string, input: Pick<BudgetChecklist, "title" | "items">): Promise<void>;
   deleteBudgetChecklist(id: string): Promise<void>;

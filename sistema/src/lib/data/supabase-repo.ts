@@ -297,6 +297,9 @@ export function createSupabaseRepo(): Repo {
     },
     listBudgetChecklists: async (budgetId) =>
       (await run(sb.from("budget_checklists").select("*").eq("budget_id", budgetId).order("created_at"))) as BudgetChecklist[],
+    listPendingBudgetChecklists: async () =>
+      // Como texto: supabase-js arma los arreglos como si fueran de Postgres, y `items` es JSON
+      (await run(sb.from("budget_checklists").select("*").contains("items", JSON.stringify([{ done: false, heading: false }])).order("created_at"))) as BudgetChecklist[],
     async createBudgetChecklist(input) {
       return (await run(sb.from("budget_checklists").insert(input).select().single())) as BudgetChecklist;
     },
