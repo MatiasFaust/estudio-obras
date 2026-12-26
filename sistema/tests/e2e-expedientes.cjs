@@ -124,6 +124,37 @@ const TODAY = daysAgo(0);
   check(f1.moved_on === TODAY && (await row('21/0101/2026')).text.includes('hoy'), `al cambiar la tarea, el último movimiento pasa a hoy (${f1.moved_on})`);
   check(m1.kind === 'cambio' && m1.old_task === 'grafico_veraz' && m1.task === 'levantar_observaciones' && m1.actor_id === 'demo-admin', `el cambio queda en el historial (${JSON.stringify(m1)})`);
 
+  // Las opciones agregadas el 26-12-2026: en la tabla, en los filtros y en el historial
+  const options = async (label) => {
+    await page.click(`[aria-label="${label}"]`);
+    await sleep(300);
+    return page.$$eval('[role=menuitemradio]', (els) => els.filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()).join(', '));
+  };
+  const offices = await options('Cambiar oficina de 21/0050/2025');
+  check(offices === 'Edificaciones, Planeamiento Urbano, Ordenamiento Territorial, Sin definir', `oficinas para elegir (${offices})`);
+  await click('[role=menuitemradio]', 'Ordenamiento Territorial');
+  await sleep(700);
+  const tasks = await options('Cambiar tarea de 21/0050/2025');
+  check(tasks === 'Gráfico veraz, Levantar observaciones, Inspección final, En espera, Terminado, Sin definir', `tareas para elegir (${tasks})`);
+  await click('[role=menuitemradio]', 'En espera');
+  await sleep(700);
+  const waiting = await db();
+  const e2w = waiting.permitFiles.find((f) => f.id === 'e2');
+  check(e2w.office === 'ordenamiento_territorial' && e2w.task === 'en_espera' && e2w.moved_on === TODAY && waiting.permitFileMoves.at(-1).task === 'en_espera', 'Ordenamiento Territorial y En espera quedan guardados y en el historial');
+  await pick('Filtrar por oficina', 'Ordenamiento Territorial');
+  await pick('Filtrar por tarea', 'En espera');
+  check((await rows()).length === 1 && (await row('21/0050/2025')).text.includes('Ordenamiento Territorial'), 'se puede filtrar por las opciones nuevas');
+  // Con todos los textos más largos juntos
+  const long = structuredClone(afterTask);
+  Object.assign(long.permitFiles.find((f) => f.id === 'e2'), { client_name: 'Cooperativa De Viviendas Con Nombre Largo', service: 'Regularización y ampliación de vivienda', office: 'ordenamiento_territorial', task: 'levantar_observaciones' });
+  await setDb(long);
+  await openList();
+  const table = await page.$eval('main table', (t) => { const c = t.closest('[data-slot=table-container]'); return [c.scrollWidth, c.clientWidth]; });
+  check(table[0] <= table[1], `la tabla entra en la pantalla de la computadora (${table.join(' de ')} px)`);
+  await page.screenshot({ path: path.join(OUT, 'expedientes-opciones.png') });
+  await setDb(afterTask);
+  await openList();
+
   // En "Editar": fechas, teléfono e historial
   await openEdit('21/0101/2026');
   const dlg = await page.evaluate(() => ({

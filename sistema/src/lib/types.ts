@@ -397,9 +397,9 @@ export interface Budget {
 export type BudgetInput = Omit<Budget, "id" | "created_by" | "created_at" | "updated_at">;
 
 /** Oficina de la Intendencia donde está el expediente */
-export type PermitOffice = "edificaciones" | "planeamiento_urbano";
+export type PermitOffice = "edificaciones" | "planeamiento_urbano" | "ordenamiento_territorial";
 /** Lo que falta hacer en el expediente */
-export type PermitTask = "grafico_veraz" | "levantar_observaciones" | "inspeccion_final" | "terminado";
+export type PermitTask = "grafico_veraz" | "levantar_observaciones" | "inspeccion_final" | "en_espera" | "terminado";
 
 /** Expediente (trámite en la Intendencia), armado desde un presupuesto o a mano */
 export interface PermitFile {

@@ -36,6 +36,7 @@ export function clientOfPermit(f: Pick<PermitFile, "client_name" | "budget_id">,
 export const PERMIT_OFFICES: Record<PermitOffice, string> = {
   edificaciones: "Edificaciones",
   planeamiento_urbano: "Planeamiento Urbano",
+  ordenamiento_territorial: "Ordenamiento Territorial",
 };
 
 /** Lo que falta hacer en el expediente */
@@ -43,6 +44,7 @@ export const PERMIT_TASKS: Record<PermitTask, string> = {
   grafico_veraz: "Gráfico veraz",
   levantar_observaciones: "Levantar observaciones",
   inspeccion_final: "Inspección final",
+  en_espera: "En espera",
   terminado: "Terminado",
 };
 

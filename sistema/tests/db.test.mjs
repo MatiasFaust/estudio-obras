@@ -244,8 +244,11 @@ check(pf.created_by === ADMIN, 'expedientes: el administrador crea uno desde un 
 await as(ADMIN, `update permit_files set office = 'edificaciones', task = 'inspeccion_final' where id = '${pf.id}'`);
 const pfRow = (await as(ADMIN, `select office, task from permit_files where id = '${pf.id}'`)).rows[0];
 check(pfRow.office === 'edificaciones' && pfRow.task === 'inspeccion_final', 'expedientes: se cambian oficina y tarea');
-check(!!(await fails_(ADMIN, `update permit_files set office = 'otra' where id = '${pf.id}'`)), 'expedientes: solo Edificaciones o Planeamiento Urbano');
+check(!!(await fails_(ADMIN, `update permit_files set office = 'otra' where id = '${pf.id}'`)), 'expedientes: solo las oficinas de la lista');
 check(!!(await fails_(ADMIN, `update permit_files set task = 'otra' where id = '${pf.id}'`)), 'expedientes: solo las tareas de la lista');
+await as(ADMIN, `update permit_files set office = 'ordenamiento_territorial', task = 'en_espera' where id = '${pf.id}'`);
+const pfNew = (await as(ADMIN, `select office, task from permit_files where id = '${pf.id}'`)).rows[0];
+check(pfNew.office === 'ordenamiento_territorial' && pfNew.task === 'en_espera', 'expedientes: Ordenamiento Territorial y En espera');
 await as(ADMIN, `update permit_files set task = 'terminado' where id = '${pf.id}'`);
 check((await as(ADMIN, `select task from permit_files where id = '${pf.id}'`)).rows[0].task === 'terminado', 'expedientes: se puede marcar como terminado');
 check((await as(ADMIN, `insert into permit_files (client_name, file_number) values ('A mano', '21/0001/2025') returning id`)).rows.length === 1, 'expedientes: se puede cargar uno sin presupuesto');
@@ -457,6 +460,12 @@ const after = (await prev.query(`select ${COLS}, entered_on, moved_on from permi
 const histOld = (await prev.query('select count(*)::int as n from permit_file_moves')).rows[0].n;
 check(after.length === 1 && Object.keys(before[0]).every((k) => before[0][k] === after[0][k]) && after[0].entered_on === null && after[0].moved_on === null && histOld === 0,
   `expedientes: la migración de fechas no cambia los que ya estaban (quedan sin fechas ni historial) (${JSON.stringify(after[0])})`);
+// Tampoco la que suma "Ordenamiento Territorial" y "En espera": ni los datos, ni las fechas, ni el historial
+const permits = async () => JSON.stringify([(await prev.query('select * from permit_files order by id')).rows, (await prev.query('select * from permit_file_moves order by id')).rows]);
+await prev.exec("update permit_files set task = 'inspeccion_final'; insert into permit_files (client_name) values ('Sin oficina ni tarea')");
+const intact = await permits();
+await prev.exec(readFileSync(MIGRATIONS.find((m) => m.includes('20261226000001_expedientes_opciones')), 'utf8'));
+check((await permits()) === intact, 'expedientes: la migración que suma opciones no cambia los que ya estaban');
 await prev.close();
 
 console.log(fails ? `${fails} pruebas SQL fallaron` : 'Todas las pruebas SQL pasaron');

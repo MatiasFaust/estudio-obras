@@ -168,7 +168,7 @@ export default function PermitFilesPage() {
                 <TableHead rowSpan={2} className="hidden md:table-cell">Servicio</TableHead>
                 <TableHead rowSpan={2}>Expediente</TableHead>
                 <TableHead rowSpan={2} className="hidden lg:table-cell">Ingreso</TableHead>
-                <TableHead rowSpan={2}>Último movimiento</TableHead>
+                <TableHead rowSpan={2} className="whitespace-normal min-[1600px]:whitespace-nowrap">Último movimiento</TableHead>
                 <TableHead colSpan={2} className="h-8 border-l text-center">Estado</TableHead>
                 <TableHead rowSpan={2} className="w-12" />
               </TableRow>
@@ -186,12 +186,12 @@ export default function PermitFilesPage() {
                       : f.budget_number || "—"}
                   </TableCell>
                   <TableCell className="hidden tabular-nums sm:table-cell">{f.padron || "—"}</TableCell>
-                  <TableCell className="max-w-48">
+                  <TableCell className="max-w-40 min-[1600px]:max-w-48">
                     <span className="block truncate">{f.client_name || "—"}</span>
                     <ContactLinks client={clientOf(f)} />
                     {f.notes && <span className="block truncate text-xs text-muted-foreground" title={f.notes}>{f.notes}</span>}
                   </TableCell>
-                  <TableCell className="hidden max-w-48 truncate text-muted-foreground md:table-cell" title={f.service || undefined}>{f.service || "—"}</TableCell>
+                  <TableCell className="hidden max-w-28 truncate text-muted-foreground md:table-cell min-[1600px]:max-w-48" title={f.service || undefined}>{f.service || "—"}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">{f.file_number || "—"}</TableCell>
                   <TableCell className="hidden whitespace-nowrap tabular-nums lg:table-cell">{formatDate(f.entered_on)}</TableCell>
                   <TableCell className="whitespace-nowrap"><LastMove file={f} /></TableCell>
