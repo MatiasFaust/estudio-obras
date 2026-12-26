@@ -200,10 +200,11 @@ const TODAY = daysAgo(0);
   const gone = await db();
   check(!gone.permitFiles.some((f) => f.file_number === '21/0400/2026') && !gone.permitFileMoves.some((m) => m.permit_file_id === f3?.id), 'al eliminarlo se va con su historial');
 
-  // En el celular la tabla se puede deslizar y el último movimiento está
+  // En el celular son tarjetas (lo demás está en e2e-celular.cjs) y el último movimiento está
   await page.setViewport({ width: 375, height: 812 });
-  await openList();
-  check((await page.$$eval('main thead th', (ths) => ths.filter((t) => t.checkVisibility()).map((t) => t.textContent.trim()))).includes('Último movimiento'), 'en el celular también se ve el último movimiento');
+  await page.goto(`${BASE}/expedientes`, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('ul[aria-label="Expedientes"] li', { timeout: 10000 });
+  check(await page.$$eval('ul[aria-label="Expedientes"] li', (els) => els.length > 0 && els.every((e) => /Último movimiento (\d{1,2} \w+ \d{4}|—)/.test(e.innerText.replace(/\s+/g, ' ')))), 'en el celular también se ve el último movimiento');
 
   await browser.close();
   console.log(errors.length ? 'ERRORES DE JS:\n' + [...new Set(errors)].join('\n') : 'Sin errores de JS');

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { EmptyState } from "@/components/common/empty-state";
+import { Filters } from "@/components/common/filters";
 import { PageHeader } from "@/components/common/page-header";
 import { ProgressBar } from "@/components/common/progress-bar";
 import { SimpleSelect } from "@/components/common/simple-select";
@@ -34,6 +35,8 @@ import { useAction, useBudgets, useBudgetSettings, useClients, useFinances, useP
 import { formatDate, formatMoney, matches } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import type { Budget, BudgetStatus } from "@/lib/types";
+import { usePhone } from "@/lib/use-phone";
+import { cn } from "@/lib/utils";
 
 const STATUS_FILTER = [{ value: "", label: "Todos los estados" }].concat(BUDGET_STATUS_OPTIONS);
 const KIND_FILTER = [{ value: "", label: "Todos los tipos" }].concat(
@@ -45,6 +48,13 @@ const MONTH_FILTER = [{ value: "", label: "Todos los meses" }].concat(
 const DAY_FILTER = [{ value: "", label: "Todos los días" }].concat(
   Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1).padStart(2, "0"), label: String(i + 1) })),
 );
+
+const ORDER = [{ value: "desc", label: "N.º: de mayor a menor" }, { value: "asc", label: "N.º: de menor a mayor" }];
+const TOOLS = [
+  { href: "/pagos/plantilla", label: "Plantilla", icon: Settings2 },
+  { href: "/pagos/historial", label: "Historial de pagos", icon: History },
+  { href: "/pagos/balance", label: "Balance", icon: Scale },
+];
 
 /** Por número, como números ("999" antes que "2094"); los que no tienen número van siempre al final */
 function byNumber(a: Budget, b: Budget, asc: boolean) {
@@ -83,6 +93,7 @@ export default function BudgetsPage() {
   const [deleting, setDeleting] = useState<Budget | null>(null);
   const deleteText = useDeleteBudgetText(deleting?.id);
   const drive = useSaveToDrive();
+  const phone = usePhone();
 
   const projectById = useMemo(() => new Map((projects.data ?? []).map((p) => [p.id, p])), [projects.data]);
 
@@ -135,6 +146,10 @@ export default function BudgetsPage() {
       };
     });
 
+  function clearFilters() {
+    for (const set of [setStatus, setKind, setYear, setMonth, setDay]) set("");
+  }
+
   const label = (b: Budget) => (b.number ? `Presupuesto ${b.number}` : "Presupuesto");
 
   /** Copia del presupuesto (sin número y pendiente), que se abre para completarla */
@@ -149,6 +164,30 @@ export default function BudgetsPage() {
   const changeStatus = (b: Budget, next: BudgetStatus) =>
     next !== b.status && run(() => repo.updateBudget(b.id, { status: next }), `${label(b)}: ${BUDGET_STATUS[next].label}`);
 
+  /** "⋯" de cada presupuesto; en la tabla el PDF tiene su propio botón */
+  const moreMenu = (b: Budget, withPdf = false) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button size={withPdf ? "icon" : "icon-sm"} variant="ghost" aria-label={`Más opciones de ${b.number || "presupuesto"}`} title="Duplicar o eliminar">
+            <MoreHorizontal />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-44">
+        {withPdf && b.kind === "membretado" && (
+          <DropdownMenuItem disabled={busy === b.id || !settings.data} onClick={() => download(b)}><Download /> Descargar PDF</DropdownMenuItem>
+        )}
+        {b.kind === "membretado" && drive.supported && (
+          <DropdownMenuItem disabled={!settings.data} onClick={() => saveToDrive(b)}><HardDriveUpload /> Guardar en Drive</DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => duplicate(b)}><Copy /> Duplicar</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(b)}><Trash2 /> Eliminar</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <>
       <PageHeader
@@ -156,10 +195,20 @@ export default function BudgetsPage() {
         description={`${rows.length} de ${all.length} presupuestos`}
         actions={
           <>
-            <Button variant="outline" onClick={() => setCalcOpen(true)}><Calculator /> Calculadora</Button>
-            <Link href="/pagos/plantilla" className={buttonVariants({ variant: "outline" })}><Settings2 /> Plantilla</Link>
-            <Link href="/pagos/historial" className={buttonVariants({ variant: "outline" })}><History /> Historial de pagos</Link>
-            <Link href="/pagos/balance" className={buttonVariants({ variant: "outline" })}><Scale /> Balance</Link>
+            {phone ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button size="icon" variant="outline" className="order-last" aria-label="Más herramientas de presupuestos"><MoreHorizontal /></Button>} />
+                <DropdownMenuContent align="start" className="w-52">
+                  <DropdownMenuItem onClick={() => setCalcOpen(true)}><Calculator /> Calculadora</DropdownMenuItem>
+                  {TOOLS.map((t) => <DropdownMenuItem key={t.href} render={<Link href={t.href} />}><t.icon /> {t.label}</DropdownMenuItem>)}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setCalcOpen(true)}><Calculator /> Calculadora</Button>
+                {TOOLS.map((t) => <Link key={t.href} href={t.href} className={buttonVariants({ variant: "outline" })}><t.icon /> {t.label}</Link>)}
+              </>
+            )}
             <Button variant="outline" disabled={!paymentChoices.length} onClick={() => setPaying(Date.now())}><Banknote /> Registrar pago</Button>
             <Button onClick={() => setCreating("choose")}><Plus /> Presupuesto</Button>
           </>
@@ -167,15 +216,18 @@ export default function BudgetsPage() {
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
+        <div className="relative min-w-0 flex-1 md:w-72 md:flex-none">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Número, cliente, padrón, responsable…" className="pl-8" aria-label="Buscar presupuestos" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Número, cliente, padrón, responsable…" className="pl-8 text-ellipsis" aria-label="Buscar presupuestos" />
         </div>
-        <SimpleSelect value={status} onChange={setStatus} options={STATUS_FILTER} placeholder="Todos los estados" className="w-44" aria-label="Filtrar por estado" />
-        <SimpleSelect value={kind} onChange={setKind} options={KIND_FILTER} placeholder="Todos los tipos" className="w-52" aria-label="Filtrar por tipo" />
-        <SimpleSelect value={year} onChange={setYear} options={yearFilter} placeholder="Todos los años" className="w-36" aria-label="Filtrar por año" />
-        <SimpleSelect value={month} onChange={setMonth} options={MONTH_FILTER} placeholder="Todos los meses" className="w-38" aria-label="Filtrar por mes" />
-        <SimpleSelect value={day} onChange={setDay} options={DAY_FILTER} placeholder="Todos los días" className="w-34" aria-label="Filtrar por día" />
+        <Filters count={[status, kind, year, month, day].filter(Boolean).length} onClear={clearFilters} result={rows.length === 1 ? "1 presupuesto" : `${rows.length} presupuestos`}>
+          <SimpleSelect value={status} onChange={setStatus} options={STATUS_FILTER} placeholder="Todos los estados" className="w-44" aria-label="Filtrar por estado" />
+          <SimpleSelect value={kind} onChange={setKind} options={KIND_FILTER} placeholder="Todos los tipos" className="w-52" aria-label="Filtrar por tipo" />
+          <SimpleSelect value={year} onChange={setYear} options={yearFilter} placeholder="Todos los años" className="w-36" aria-label="Filtrar por año" />
+          <SimpleSelect value={month} onChange={setMonth} options={MONTH_FILTER} placeholder="Todos los meses" className="w-38" aria-label="Filtrar por mes" />
+          <SimpleSelect value={day} onChange={setDay} options={DAY_FILTER} placeholder="Todos los días" className="w-34" aria-label="Filtrar por día" />
+          {phone && <SimpleSelect value={numberAsc ? "asc" : "desc"} onChange={(v) => setNumberAsc(v === "asc")} options={ORDER} aria-label="Ordenar" />}
+        </Filters>
       </div>
 
       {budgets.isLoading || projects.isLoading || finances.isLoading || payments.isLoading ? (
@@ -186,6 +238,20 @@ export default function BudgetsPage() {
           title={all.length ? "Ningún presupuesto coincide con la búsqueda" : "Todavía no hay presupuestos"}
           action={!all.length && <Button onClick={() => setCreating("choose")}><Plus /> Presupuesto</Button>}
         />
+      ) : phone ? (
+        <ul className="grid gap-2.5" aria-label="Presupuestos">
+          {rows.map((b) => (
+            <BudgetCard
+              key={b.id}
+              budget={b}
+              project={b.project_id ? projectById.get(b.project_id)?.name : undefined}
+              percent={paidPercent(b)}
+              responsibles={settings.data?.responsibles ?? []}
+              onStatus={(next) => changeStatus(b, next)}
+              menu={moreMenu(b, true)}
+            />
+          ))}
+        </ul>
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">
           <Table>
@@ -228,23 +294,7 @@ export default function BudgetsPage() {
                   </TableCell>
                   <TableCell className="hidden max-w-28 truncate text-muted-foreground md:table-cell" title={b.service || undefined}>{b.service || "—"}</TableCell>
                   <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <button type="button" className="inline-flex items-center gap-0.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Cambiar estado de ${b.number || "presupuesto"}`}>
-                            <BudgetStatusBadge status={b.status} />
-                            <ChevronDown className="size-3 text-muted-foreground" />
-                          </button>
-                        }
-                      />
-                      <DropdownMenuContent align="start" className="w-44">
-                        <DropdownMenuRadioGroup value={b.status} onValueChange={(v) => changeStatus(b, v as BudgetStatus)}>
-                          {BUDGET_STATUS_OPTIONS.map((o) => (
-                            <DropdownMenuRadioItem key={o.value} value={o.value} closeOnClick>{o.label}</DropdownMenuRadioItem>
-                          ))}
-                        </DropdownMenuRadioGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <StatusMenu budget={b} onChange={(next) => changeStatus(b, next)} />
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     <PaymentProgress budget={b} percent={paidPercent(b)} />
@@ -263,23 +313,7 @@ export default function BudgetsPage() {
                       <Link href={`/pagos/${b.id}`} className={buttonVariants({ size: "icon-sm", variant: "ghost" })} aria-label={`Editar ${b.number || "presupuesto"}`} title="Editar">
                         <Pencil />
                       </Link>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button size="icon-sm" variant="ghost" aria-label={`Más opciones de ${b.number || "presupuesto"}`} title="Duplicar o eliminar">
-                              <MoreHorizontal />
-                            </Button>
-                          }
-                        />
-                        <DropdownMenuContent align="end" className="w-40">
-                          {b.kind === "membretado" && drive.supported && (
-                            <DropdownMenuItem disabled={!settings.data} onClick={() => saveToDrive(b)}><HardDriveUpload /> Guardar en Drive</DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem onClick={() => duplicate(b)}><Copy /> Duplicar</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" onClick={() => setDeleting(b)}><Trash2 /> Eliminar</DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      {moreMenu(b)}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -370,8 +404,69 @@ export default function BudgetsPage() {
   );
 }
 
+/** Estado del presupuesto, para cambiarlo desde la lista */
+function StatusMenu({ budget: b, onChange, className }: { budget: Budget; onChange: (next: BudgetStatus) => void; className?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button type="button" className={cn("inline-flex items-center gap-0.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring", className)} aria-label={`Cambiar estado de ${b.number || "presupuesto"}`}>
+            <BudgetStatusBadge status={b.status} />
+            <ChevronDown className="size-3 text-muted-foreground" />
+          </button>
+        }
+      />
+      <DropdownMenuContent align="start" className="w-44">
+        <DropdownMenuRadioGroup value={b.status} onValueChange={(v) => onChange(v as BudgetStatus)}>
+          {BUDGET_STATUS_OPTIONS.map((o) => (
+            <DropdownMenuRadioItem key={o.value} value={o.value} closeOnClick>{o.label}</DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** En el celular cada presupuesto es una tarjeta: tocándola se abre, y lo demás se cambia ahí mismo */
+function BudgetCard({ budget: b, project, percent, responsibles, onStatus, menu }: {
+  budget: Budget;
+  project: string | undefined;
+  percent: number;
+  responsibles: string[];
+  onStatus: (next: BudgetStatus) => void;
+  menu: React.ReactNode;
+}) {
+  return (
+    <li className="relative isolate grid gap-2 rounded-xl border bg-card p-3 text-sm">
+      <div className="flex items-center gap-3">
+        <Link
+          href={`/pagos/${b.id}`}
+          className="font-semibold tabular-nums outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+        >
+          {b.number || "Sin número"}
+        </Link>
+        <StatusMenu budget={b} onChange={onStatus} className="relative z-10 h-9" />
+        <span className="relative z-10 ml-auto">{menu}</span>
+      </div>
+      <div className="min-w-0">
+        <p className="truncate text-base font-medium">{b.client_name || "Sin cliente"}</p>
+        <p className="line-clamp-2 text-muted-foreground">{[b.padron && `Padrón ${b.padron}`, b.service].filter(Boolean).join(" · ") || "—"}</p>
+        {project && <p className="truncate text-xs text-muted-foreground">{project}</p>}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        {b.status !== "rechazado" && <PaymentProgress budget={b} percent={percent} className="relative z-10 flex h-9 w-36 items-center" />}
+        <span className="ml-auto font-medium whitespace-nowrap tabular-nums">{b.price !== null ? money(b.price, b.currency) : "—"}</span>
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t pt-1 text-xs text-muted-foreground">
+        <span className="relative z-10 min-w-0"><ResponsibleCell budget={b} options={responsibles} compact /></span>
+        <span className="shrink-0">{BUDGET_KINDS[b.kind].short} · {formatDate(b.issued_on)}</span>
+      </div>
+    </li>
+  );
+}
+
 /** Responsables desde la lista: pestaña para marcar quién se encarga (se pueden marcar varios) */
-function ResponsibleCell({ budget: b, options }: { budget: Budget; options: string[] }) {
+function ResponsibleCell({ budget: b, options, compact = false }: { budget: Budget; options: string[]; compact?: boolean }) {
   const repo = useRepo();
   const { run } = useAction();
   // Lo marcado se guarda al cerrar la pestaña: así se marcan varios de una, con un solo guardado
@@ -391,8 +486,10 @@ function ResponsibleCell({ budget: b, options }: { budget: Budget; options: stri
     <DropdownMenu onOpenChange={saveOnClose}>
       <DropdownMenuTrigger
         render={
-          <button type="button" className="inline-flex items-center gap-1 rounded-sm text-left text-xs outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Cambiar responsables de ${b.number || "presupuesto"}`}>
-            {names.length ? (
+          <button type="button" className={cn("inline-flex items-center gap-1 rounded-sm text-left text-xs outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-ring", compact && "h-9 max-w-full")} aria-label={`Cambiar responsables de ${b.number || "presupuesto"}`}>
+            {compact ? (
+              <span className={cn("truncate", names.length && "text-foreground")}>{names.join(", ") || "Elegir responsables"}</span>
+            ) : names.length ? (
               <span className="grid">{names.map((n) => <span key={n} className="whitespace-nowrap">{n}</span>)}</span>
             ) : (
               <span className="text-muted-foreground">Elegir</span>
@@ -415,16 +512,16 @@ function ResponsibleCell({ budget: b, options }: { budget: Budget; options: stri
 }
 
 /** Barrita de cuánto se cobró; lleva a los pagos del presupuesto (sección "Pagos" de su página) */
-function PaymentProgress({ budget: b, percent }: { budget: Budget; percent: number }) {
+function PaymentProgress({ budget: b, percent, className }: { budget: Budget; percent: number; className?: string }) {
   if (b.status === "rechazado") return <span className="text-muted-foreground">—</span>;
   return (
     <Link
       href={`/pagos/${b.id}#pagos`}
-      className="block w-24 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn("block w-24 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring", className)}
       aria-label={`Pagos de ${b.number || "presupuesto"}: ${percent}% cobrado`}
       title="Ver y registrar los pagos"
     >
-      <ProgressBar value={percent} />
+      <ProgressBar value={percent} className="w-full" />
     </Link>
   );
 }

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { EmptyState } from "@/components/common/empty-state";
+import { Filters } from "@/components/common/filters";
 import { PageHeader } from "@/components/common/page-header";
 import { SimpleSelect } from "@/components/common/simple-select";
 import { ContactLinks } from "@/components/permits/contact-links";
@@ -22,7 +23,8 @@ import {
 import { useAction, useBudgets, useClients, usePermitFiles, useProjects, useRepo, useSession } from "@/lib/data/hooks";
 import { formatDate, matches } from "@/lib/format";
 import { can } from "@/lib/permissions";
-import type { PermitFile, PermitOffice, PermitTask } from "@/lib/types";
+import type { Client, PermitFile, PermitOffice, PermitTask } from "@/lib/types";
+import { usePhone } from "@/lib/use-phone";
 import { cn } from "@/lib/utils";
 
 const NONE = "sin-definir";
@@ -53,6 +55,7 @@ export default function PermitFilesPage() {
   const [deleting, setDeleting] = useState<PermitFile | null>(null);
   // Desde el buscador de arriba se entra con ?ver=<id>: se abre ese expediente
   const viewing = useSearchParams().get("ver");
+  const phone = usePhone();
 
   if (!allowed) return <EmptyState icon={Lock} title="Sin permiso" description="Los expedientes son solo para administradores." />;
 
@@ -71,7 +74,42 @@ export default function PermitFilesPage() {
     setEditing(null);
     if (viewing) window.history.replaceState(null, "", window.location.pathname);
   };
+  const clearFilters = () => {
+    setOffice("");
+    setTask("");
+    setOnlyQuiet(false);
+  };
   const change = (f: PermitFile, patch: Partial<Pick<PermitFile, "office" | "task">>) => run(() => repo.updatePermitFile(f.id, patch));
+
+  // Lo que comparten la tabla y las tarjetas
+  const officeMenu = (f: PermitFile) => (
+    <ChoiceCell
+      value={f.office}
+      labels={PERMIT_OFFICES}
+      ariaLabel={`Cambiar oficina de ${label(f)}`}
+      onChange={(v) => change(f, { office: v as PermitOffice | null })}
+    />
+  );
+  const taskMenu = (f: PermitFile) => (
+    <ChoiceCell
+      value={f.task}
+      labels={PERMIT_TASKS}
+      ariaLabel={`Cambiar tarea de ${label(f)}`}
+      onChange={(v) => change(f, { task: v as PermitTask | null })}
+    />
+  );
+  const moreMenu = (f: PermitFile) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button size={phone ? "icon" : "icon-sm"} variant="ghost" aria-label={`Más opciones de ${label(f)}`} title="Editar o eliminar"><MoreHorizontal /></Button>}
+      />
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuItem onClick={() => setEditing({ file: f, key: Date.now() })}><Pencil /> Editar</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(f)}><Trash2 /> Eliminar</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
     <>
@@ -82,21 +120,23 @@ export default function PermitFilesPage() {
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
+        <div className="relative min-w-0 flex-1 md:w-72 md:flex-none">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Número, padrón, cliente, expediente…" className="pl-8" aria-label="Buscar expedientes" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Número, padrón, cliente, expediente…" className="pl-8 text-ellipsis" aria-label="Buscar expedientes" />
         </div>
-        <SimpleSelect value={office} onChange={setOffice} options={OFFICE_FILTER} placeholder="Todas las oficinas" className="w-52" aria-label="Filtrar por oficina" />
-        <SimpleSelect value={task} onChange={setTask} options={TASK_FILTER} placeholder="Todas las tareas" className="w-56" aria-label="Filtrar por tarea" />
-        <Button
-          variant={onlyQuiet ? "default" : "outline"}
-          aria-pressed={onlyQuiet}
-          onClick={() => setOnlyQuiet((v) => !v)}
-          title={`Los que no están terminados y llevan más de ${QUIET_DAYS} días sin moverse`}
-        >
-          <Hourglass /> Quietos ({quietCount})
-        </Button>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground sm:ml-auto" aria-label="Colores">
+        <Filters count={[office, task, onlyQuiet].filter(Boolean).length} onClear={clearFilters} result={rows.length === 1 ? "1 expediente" : `${rows.length} expedientes`}>
+          <SimpleSelect value={office} onChange={setOffice} options={OFFICE_FILTER} placeholder="Todas las oficinas" className="w-52" aria-label="Filtrar por oficina" />
+          <SimpleSelect value={task} onChange={setTask} options={TASK_FILTER} placeholder="Todas las tareas" className="w-56" aria-label="Filtrar por tarea" />
+          <Button
+            variant={onlyQuiet ? "default" : "outline"}
+            aria-pressed={onlyQuiet}
+            onClick={() => setOnlyQuiet((v) => !v)}
+            title={`Los que no están terminados y llevan más de ${QUIET_DAYS} días sin moverse`}
+          >
+            <Hourglass /> Quietos ({quietCount})
+          </Button>
+        </Filters>
+        <div className="hidden flex-wrap items-center gap-3 text-xs text-muted-foreground md:ml-auto md:flex" aria-label="Colores">
           {Object.values(TASK_ROW_COLOR).map((c) => (
             <span key={c.label} className="inline-flex items-center gap-1.5"><span className={cn("size-3 rounded-sm", c.swatch)} /> {c.label}</span>
           ))}
@@ -111,6 +151,12 @@ export default function PermitFilesPage() {
           title={all.length ? "Ningún expediente coincide con la búsqueda" : "Todavía no hay expedientes"}
           action={!all.length && <Button onClick={() => setEditing({ file: null, key: Date.now() })}><Plus /> Expediente</Button>}
         />
+      ) : phone ? (
+        <ul className="grid gap-2.5" aria-label="Expedientes">
+          {rows.map((f) => (
+            <PermitCard key={f.id} file={f} client={clientOf(f)} onOpen={() => setEditing({ file: f, key: Date.now() })} office={officeMenu(f)} task={taskMenu(f)} menu={moreMenu(f)} />
+          ))}
+        </ul>
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">
           <Table>
@@ -150,32 +196,13 @@ export default function PermitFilesPage() {
                   <TableCell className="hidden whitespace-nowrap tabular-nums lg:table-cell">{formatDate(f.entered_on)}</TableCell>
                   <TableCell className="whitespace-nowrap"><LastMove file={f} /></TableCell>
                   <TableCell className="border-l">
-                    <ChoiceCell
-                      value={f.office}
-                      labels={PERMIT_OFFICES}
-                      ariaLabel={`Cambiar oficina de ${label(f)}`}
-                      onChange={(v) => change(f, { office: v as PermitOffice | null })}
-                    />
+                    {officeMenu(f)}
                   </TableCell>
                   <TableCell>
-                    <ChoiceCell
-                      value={f.task}
-                      labels={PERMIT_TASKS}
-                      ariaLabel={`Cambiar tarea de ${label(f)}`}
-                      onChange={(v) => change(f, { task: v as PermitTask | null })}
-                    />
+                    {taskMenu(f)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={<Button size="icon-sm" variant="ghost" aria-label={`Más opciones de ${label(f)}`} title="Editar o eliminar"><MoreHorizontal /></Button>}
-                      />
-                      <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem onClick={() => setEditing({ file: f, key: Date.now() })}><Pencil /> Editar</DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(f)}><Trash2 /> Eliminar</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    {moreMenu(f)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -193,6 +220,53 @@ export default function PermitFilesPage() {
         onConfirm={() => run(() => repo.deletePermitFile(deleting!.id), "Expediente eliminado")}
       />
     </>
+  );
+}
+
+/** En el celular cada expediente es una tarjeta: tocándola se abre, y la oficina y la tarea se cambian ahí mismo */
+function PermitCard({ file: f, client, onOpen, office, task, menu }: {
+  file: PermitFile;
+  client: Client | undefined;
+  onOpen: () => void;
+  office: React.ReactNode;
+  task: React.ReactNode;
+  menu: React.ReactNode;
+}) {
+  return (
+    <li
+      data-color={f.task && TASK_ROW_COLOR[f.task] ? f.task : undefined}
+      className={cn("relative isolate grid gap-2 rounded-xl border p-3 text-sm", (f.task && TASK_ROW_COLOR[f.task]?.row) || "bg-card")}
+    >
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="text-left font-semibold tabular-nums outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+        >
+          {f.file_number || "Sin n.º de expediente"}
+        </button>
+        <span className="relative z-10 ml-auto">{menu}</span>
+      </div>
+      <div className="min-w-0">
+        <p className="truncate text-base font-medium">{f.client_name || "Sin cliente"}</p>
+        <p className="line-clamp-2 text-muted-foreground">{[f.padron && `Padrón ${f.padron}`, f.service].filter(Boolean).join(" · ") || "—"}</p>
+        {f.budget_number && (
+          <p className="text-muted-foreground">
+            {f.budget_id
+              ? <Link href={`/pagos/${f.budget_id}`} className="relative z-10 inline-block py-1 underline underline-offset-2">Presupuesto {f.budget_number}</Link>
+              : `Presupuesto ${f.budget_number}`}
+          </p>
+        )}
+        {f.notes && <p className="line-clamp-2 text-xs text-muted-foreground">{f.notes}</p>}
+      </div>
+      <div className="relative z-10 empty:hidden"><ContactLinks client={client} large /></div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 border-t pt-1 [&_button]:min-h-9 [&_button]:max-w-full [&_dt]:text-xs [&_dt]:text-muted-foreground">
+        <dt>Oficina</dt><dd className="relative z-10">{office}</dd>
+        <dt>Tarea</dt><dd className="relative z-10">{task}</dd>
+        <dt>Último movimiento</dt><dd className="[&>div]:flex [&>div]:items-center [&>div]:gap-2"><LastMove file={f} /></dd>
+        <dt>Ingreso</dt><dd className="tabular-nums">{formatDate(f.entered_on)}</dd>
+      </dl>
+    </li>
   );
 }
 
@@ -229,10 +303,10 @@ function ChoiceCell({ value, labels, ariaLabel, onChange }: {
             aria-label={ariaLabel}
             className="inline-flex items-center gap-1 rounded-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", value ? "bg-muted text-foreground" : "text-muted-foreground")}>
+            <span className={cn("truncate rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", value ? "bg-muted text-foreground" : "text-muted-foreground")}>
               {value ? labels[value] : "Elegir"}
             </span>
-            <ChevronDown className="size-3 text-muted-foreground" />
+            <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
           </button>
         }
       />

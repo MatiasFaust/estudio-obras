@@ -104,6 +104,8 @@ Implementado en la **Etapa 1**:
 
 **Pendientes de hoy** (sin migración): `components/dashboard/pending.ts` tiene las reglas de cada recuadro (funciones puras) y `pending-today.tsx` los muestra arriba en el Panel, solo a administradores. Usa las mismas consultas que las pantallas, más `Repo.listPendingBudgetChecklists`, que trae solo las listas con algo sin marcar.
 
+**Listas en el celular**: `usePhone()` (`src/lib/use-phone.ts`, menos de 768 px) elige entre tabla y tarjetas, así se arma una sola de las dos. Lo que se cambia desde la lista (estado, responsables, oficina, tarea, "⋯") es el mismo código en las dos. `components/common/filters.tsx` muestra los filtros en fila en la computadora y detrás de un botón en el celular.
+
 **Buscador global** (`components/layout/global-search.tsx`): usa las mismas consultas que las pantallas. Un expediente se abre con `/expedientes?ver=<id>`.
 
 Planificado (cada etapa agrega su migración):
