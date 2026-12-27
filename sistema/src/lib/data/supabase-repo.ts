@@ -2,7 +2,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase/client";
 import type {
   Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote, Payment, PermitFile,
-  PermitFileMove, Profile, Project, Stage, ZoneRules,
+  PermitFileMove, Profile, Project, Stage, WorkBlock, WorkColor, WorkRate, WorkTotal, ZoneRules,
 } from "../types";
 import { BACKUP_TABLES, type BackupRow } from "./backup-tables";
 import { RepoError, type Repo } from "./repo";
@@ -42,6 +42,8 @@ function budgetFromDb(b: Budget): Budget {
     payment_terms: (b.payment_terms ?? []).map((t) => ({ ...t, percent: Number(t.percent) })),
   };
 }
+
+const blockFromDb = (b: WorkBlock): WorkBlock => ({ ...b, hourly_cost: num(b.hourly_cost) });
 
 export function createSupabaseRepo(): Repo {
   const sb = getSupabase();
@@ -310,6 +312,39 @@ export function createSupabaseRepo(): Repo {
       await run(sb.from("budget_checklists").delete().eq("id", id).select().single());
     },
 
+    // Horas de trabajo
+    async listWorkBlocks(from, to) {
+      // Supabase devuelve hasta 1000 filas por pedido: un mes con mucho cargado puede pasar de eso
+      const rows: WorkBlock[] = [];
+      for (;;) {
+        const page = (await run(sb.from("work_hours").select("*").gte("work_date", from).lte("work_date", to)
+          .order("work_date").order("start_min").order("id").range(rows.length, rows.length + 999))) as WorkBlock[];
+        rows.push(...page.map(blockFromDb));
+        if (page.length < 1000) return rows;
+      }
+    },
+    async createWorkBlock(input) {
+      return blockFromDb((await run(sb.from("work_hours").insert(input).select().single())) as WorkBlock);
+    },
+    async updateWorkBlock(id, input) {
+      await run(sb.from("work_hours").update(input).eq("id", id).select().single());
+    },
+    async deleteWorkBlock(id) {
+      await run(sb.from("work_hours").delete().eq("id", id).select().single());
+    },
+    listWorkTotals: async () =>
+      ((await run(sb.from("work_totals").select("*"))) as WorkTotal[]).map((t) => ({ ...t, cost: Number(t.cost) })),
+    listWorkRates: async () =>
+      ((await run(sb.from("work_rates").select("*").order("person"))) as WorkRate[]).map((r) => ({ ...r, hourly_cost: num(r.hourly_cost) })),
+    async saveWorkRate({ person, hourly_cost, currency }) {
+      await run(sb.from("work_rates").upsert({ person, hourly_cost, currency }).select().single());
+      if (hourly_cost !== null) await run(sb.from("work_hours").update({ hourly_cost, currency }).eq("person", person).is("hourly_cost", null).select("id"));
+    },
+    listWorkColors: async () => (await run(sb.from("work_colors").select("*"))) as WorkColor[],
+    async setWorkColor(budgetId, color) {
+      await run(sb.from("work_colors").upsert({ budget_id: budgetId, color }).select().single());
+    },
+
     // Documentos (check lists)
     listChecklists: async () =>
       (await run(sb.from("checklists").select("*").order("updated_at", { ascending: false }))) as Checklist[],
@@ -399,7 +434,7 @@ export function createSupabaseRepo(): Repo {
     subscribe(onChange) {
       const tables = ["clients", "projects", "project_members", "project_stages", "notes", "activity_log", "project_finances", "payments",
         "dev_properties", "dev_tenants", "dev_leases", "dev_rent_payments", "budgets", "budget_settings", "permit_files",
-        "zone_rules", "parcel_notes", "checklists", "budget_tabs", "budget_checklists"];
+        "zone_rules", "parcel_notes", "checklists", "budget_tabs", "budget_checklists", "work_rates", "work_colors", "work_hours"];
       let channel = sb.channel("cambios-estudio");
       for (const table of tables) {
         channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, () => onChange(table));

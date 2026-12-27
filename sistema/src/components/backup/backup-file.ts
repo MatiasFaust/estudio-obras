@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import { BUDGET_KINDS, BUDGET_STATUS, mainBudget } from "@/components/budgets/budget-status";
 import { IVA_LABEL } from "@/components/budgets/budget-text";
+import { blockMinutes, blockName, costOf, timeText } from "@/components/hours/work";
 import { PERMIT_OFFICES, PERMIT_TASKS } from "@/components/permits/permit-status";
 import { NOTE_CATEGORIES, PAYMENT_METHODS, PROJECT_TYPES, PROPERTY_KINDS, PROPERTY_STATUS, STATUS } from "@/lib/constants";
 import { BACKUP_TABLE_NAMES, BACKUP_TABLES, isDevTable, type BackupData, type BackupRow, type BackupTable } from "@/lib/data/backup-tables";
@@ -9,7 +10,7 @@ import { periodLabel } from "@/lib/dev";
 import { isAdmin, isDevAdmin } from "@/lib/permissions";
 import type {
   Budget, BudgetChecklist, BudgetTab, Checklist, ChecklistItem, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, ParcelNote,
-  Payment, PermitFile, PermitFileMove, Profile, Project, Stage, ZoneRules,
+  Payment, PermitFile, PermitFileMove, Profile, Project, Stage, WorkBlock, ZoneRules,
 } from "@/lib/types";
 import { buildXlsx, XLSX_TYPE, type Cell, type Column, type Sheet } from "@/lib/xlsx";
 
@@ -114,6 +115,13 @@ function readableSheets(data: BackupData): Sheet[] {
       m.created_at, permitById.get(m.permit_file_id)?.file_number, permitById.get(m.permit_file_id)?.client_name, m.kind === "creado" ? "Se cargó" : "Cambio",
       m.old_office && PERMIT_OFFICES[m.old_office], m.old_task && PERMIT_TASKS[m.old_task], m.office && PERMIT_OFFICES[m.office], m.task && PERMIT_TASKS[m.task],
       who(m.actor_id),
+    ]));
+    add("Horas de trabajo", [
+      date("Fecha"), text("Persona", 22), text("Desde", 8), text("Hasta", 8), num("Horas", 8), text("Trabajo", 36), text("Moneda", 9), money("Costo por hora"),
+      money("Costo"), text("Nota", 40),
+    ], newest(all<WorkBlock>("work_hours"), (b) => `${b.work_date} ${String(b.start_min).padStart(4, "0")}`).map((b) => [
+      b.work_date, b.person, timeText(b.start_min), timeText(b.end_min), blockMinutes(b) / 60, blockName(b, budgetById), b.currency, n(b.hourly_cost),
+      costOf(blockMinutes(b), n(b.hourly_cost)), b.notes,
     ]));
     add("Tareas de presupuestos", [
       text("Presupuesto", 12), text("Cliente", 30), text("Pestaña", 18), text("Lista", 30), text("Sección", 24), text("Ítem", 60), text("Hecho", 8),

@@ -113,6 +113,30 @@ export function usePendingBudgetChecklists(enabled: boolean) {
   return useQuery({ queryKey: pendingChecklistsKey, queryFn: () => repo.listPendingBudgetChecklists(), enabled });
 }
 
+// ---- Horas de trabajo (solo administradores) ----
+
+/** Horas marcadas entre dos fechas, de todas las personas */
+export function useWorkBlocks(from: string, to: string, enabled: boolean) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["work_hours", from, to], queryFn: () => repo.listWorkBlocks(from, to), enabled });
+}
+
+/** Conteo de siempre, por presupuesto y persona */
+export function useWorkTotals(enabled: boolean) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["work_totals"], queryFn: () => repo.listWorkTotals(), enabled });
+}
+
+export function useWorkRates(enabled: boolean) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["work_rates"], queryFn: () => repo.listWorkRates(), enabled });
+}
+
+export function useWorkColors(enabled: boolean) {
+  const repo = useRepo();
+  return useQuery({ queryKey: ["work_colors"], queryFn: () => repo.listWorkColors(), enabled });
+}
+
 /** Documentos (check lists): solo se consultan si el usuario es del equipo del estudio */
 export function useChecklists(enabled: boolean) {
   const repo = useRepo();

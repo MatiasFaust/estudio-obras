@@ -4,7 +4,7 @@ import { isLeaseActive, leaseLastDay, today } from "../dev";
 import { hasArq, isAdmin, isDevAdmin, isDevMember, isStaff } from "../permissions";
 import type {
   Activity, Budget, BudgetChecklist, BudgetTab, Checklist, Client, Currency, DevLease, DevProperty, DevTenant, FinanceInput, Note, Payment, PermitFile, Profile, Project, ProjectStatus, Stage,
-  ZoneRulesInput,
+  WorkBlock, WorkBlockInput, WorkTotal, ZoneRulesInput,
 } from "../types";
 import {
   createBudgetDemoData, createChecklistDemoData, createDemoData, createDevDemoData, createPermitDemoData, DEMO_PROFILES, type DemoDB,
@@ -96,6 +96,10 @@ function load(): DemoDB {
       // ...y antes de las pestañas de los presupuestos
       db.budgetTabs ??= [];
       db.budgetChecklists ??= [];
+      // ...y antes de las horas de trabajo
+      db.workHours ??= [];
+      db.workRates ??= [];
+      db.workColors ??= [];
       return db;
     }
   } catch {
@@ -230,6 +234,18 @@ function checkPermitFile(f: Partial<PermitFile>) {
   const tasks = ["grafico_veraz", "levantar_observaciones", "inspeccion_final", "en_espera", "terminado"];
   if ((f.office && !offices.includes(f.office)) || (f.task && !tasks.includes(f.task)) || (f.file_number?.length ?? 0) > 40 || (f.client_name?.length ?? 0) > 160) {
     throw new RepoError("Algún dato no cumple las validaciones.");
+  }
+}
+
+/** Mismas validaciones que la base para las horas de trabajo */
+function checkWorkBlock(db: DemoDB, b: WorkBlockInput, id?: string) {
+  const quarters = b.start_min % 15 === 0 && b.end_min % 15 === 0;
+  if (!b.person.trim() || !quarters || b.start_min < 0 || b.end_min > 1440 || b.end_min <= b.start_min || (b.hourly_cost ?? 0) < 0 || b.title.length > 200 || b.notes.length > 1000) {
+    throw new RepoError("Algún dato no cumple las validaciones.");
+  }
+  if (b.budget_id && !db.budgets.some((x) => x.id === b.budget_id)) throw new RepoError("El presupuesto no existe.");
+  if (db.workHours.some((x) => x.id !== id && x.person === b.person && x.work_date === b.work_date && x.start_min < b.end_min && x.end_min > b.start_min)) {
+    throw new RepoError("Ya hay horas marcadas en ese horario.");
   }
 }
 
@@ -793,6 +809,9 @@ export function createDemoRepo(): Repo {
       for (const f of db.permitFiles) if (f.budget_id === id) f.budget_id = null;
       db.budgetTabs = db.budgetTabs.filter((x) => x.budget_id !== id);
       db.budgetChecklists = db.budgetChecklists.filter((x) => x.budget_id !== id);
+      // Las horas trabajadas quedan, sin el vínculo
+      for (const w of db.workHours) if (w.budget_id === id) w.budget_id = null;
+      db.workColors = db.workColors.filter((x) => x.budget_id !== id);
       log(db, user, { entity_type: "payment", entity_id: id, project_id: b.project_id, action: "deleted", summary: `eliminó ${budgetLabel(b)} (${budgetPlace(db, b)})` });
       save(db);
     },
@@ -986,6 +1005,84 @@ export function createDemoRepo(): Repo {
       save(db);
     },
 
+    // ---------------- Horas de trabajo ----------------
+    async listWorkBlocks(from, to) {
+      const db = load();
+      if (!isAdmin(requireUser(db))) return [];
+      return db.workHours.filter((b) => b.work_date >= from && b.work_date <= to)
+        .sort((a, b) => a.work_date.localeCompare(b.work_date) || a.start_min - b.start_min);
+    },
+    async createWorkBlock(input) {
+      const db = load();
+      const user = requireUser(db);
+      if (!isAdmin(user)) deny();
+      checkWorkBlock(db, input);
+      const b: WorkBlock = { ...input, id: uid(), created_by: user.id, created_at: now(), updated_at: now() };
+      db.workHours.push(b);
+      save(db);
+      return b;
+    },
+    async updateWorkBlock(id, input) {
+      const db = load();
+      if (!isAdmin(requireUser(db))) deny();
+      const b = db.workHours.find((x) => x.id === id);
+      if (!b) throw new RepoError("Esas horas ya no existen.");
+      checkWorkBlock(db, input, id);
+      Object.assign(b, input, { updated_at: now() });
+      save(db);
+    },
+    async deleteWorkBlock(id) {
+      const db = load();
+      if (!isAdmin(requireUser(db))) deny();
+      if (!db.workHours.some((x) => x.id === id)) throw new RepoError("Esas horas ya no existen.");
+      db.workHours = db.workHours.filter((x) => x.id !== id);
+      save(db);
+    },
+    async listWorkTotals() {
+      const db = load();
+      if (!isAdmin(requireUser(db))) return [];
+      const totals = new Map<string, WorkTotal>();
+      for (const b of db.workHours) {
+        const key = JSON.stringify([b.budget_id, b.person, b.currency]);
+        const t = totals.get(key) ?? { budget_id: b.budget_id, person: b.person, currency: b.currency, minutes: 0, cost: 0, minutes_without_cost: 0, last_date: b.work_date };
+        const minutes = b.end_min - b.start_min;
+        t.minutes += minutes;
+        t.cost = Math.round((t.cost + (minutes * (b.hourly_cost ?? 0)) / 60) * 100) / 100;
+        if (b.hourly_cost === null) t.minutes_without_cost += minutes;
+        if (b.work_date > t.last_date) t.last_date = b.work_date;
+        totals.set(key, t);
+      }
+      return [...totals.values()];
+    },
+    async listWorkRates() {
+      const db = load();
+      return isAdmin(requireUser(db)) ? [...db.workRates].sort((a, b) => a.person.localeCompare(b.person)) : [];
+    },
+    async saveWorkRate(input) {
+      const db = load();
+      if (!isAdmin(requireUser(db))) deny();
+      if (!input.person.trim() || (input.hourly_cost ?? 0) < 0) throw new RepoError("Algún dato no cumple las validaciones.");
+      db.workRates = [...db.workRates.filter((r) => r.person !== input.person), { ...input, updated_at: now() }];
+      if (input.hourly_cost !== null) {
+        for (const b of db.workHours) {
+          if (b.person === input.person && b.hourly_cost === null) Object.assign(b, { hourly_cost: input.hourly_cost, currency: input.currency, updated_at: now() });
+        }
+      }
+      save(db);
+    },
+    async listWorkColors() {
+      const db = load();
+      return isAdmin(requireUser(db)) ? db.workColors : [];
+    },
+    async setWorkColor(budgetId, color) {
+      const db = load();
+      if (!isAdmin(requireUser(db))) deny();
+      if (!db.budgets.some((b) => b.id === budgetId)) throw new RepoError("El presupuesto no existe.");
+      if (!/^[a-z]{3,12}$/.test(color)) throw new RepoError("Algún dato no cumple las validaciones.");
+      db.workColors = [...db.workColors.filter((c) => c.budget_id !== budgetId), { budget_id: budgetId, color, updated_at: now() }];
+      save(db);
+    },
+
     // ---------------- Documentos (check lists) ----------------
     async listChecklists() {
       const db = load();
@@ -1159,6 +1256,7 @@ export function createDemoRepo(): Repo {
         profiles: db.profiles, clients: db.clients, projects: db.projects, project_members: db.members, project_stages: db.stages,
         notes: db.notes, project_finances: db.finances, budget_settings: [db.budgetSettings], budgets: db.budgets, budget_tabs: db.budgetTabs,
         budget_checklists: db.budgetChecklists, payments: db.payments, permit_files: db.permitFiles, permit_file_moves: db.permitFileMoves,
+        work_rates: db.workRates, work_colors: db.workColors, work_hours: db.workHours,
         zone_rules: db.zoneRules, parcel_notes: db.parcelNotes, checklists: db.checklists, activity_log: db.activity,
         dev_properties: db.devProperties, dev_tenants: db.devTenants, dev_leases: db.devLeases, dev_rent_payments: db.devPayments,
       };

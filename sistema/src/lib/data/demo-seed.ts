@@ -1,6 +1,6 @@
 import type {
   Activity, Budget, BudgetChecklist, BudgetSettings, BudgetTab, Checklist, ChecklistItem, Client, DevLease, DevProperty, DevRentPayment, DevTenant, Finance, Note, NoteCategory, ParcelNote,
-  Payment, PermitFile, PermitFileMove, Profile, Project, ProjectStatus, ProjectType, Stage, ZoneRules,
+  Payment, PermitFile, PermitFileMove, Profile, Project, ProjectStatus, ProjectType, Stage, WorkBlock, WorkColor, WorkRate, ZoneRules,
 } from "../types";
 
 // DATOS FICTICIOS para el modo demostración. Ninguna persona, cliente u obra es real.
@@ -30,6 +30,9 @@ export interface DemoDB {
   checklists: Checklist[];
   budgetTabs: BudgetTab[];
   budgetChecklists: BudgetChecklist[];
+  workHours: WorkBlock[];
+  workRates: WorkRate[];
+  workColors: WorkColor[];
 }
 
 /** Fecha local de hace `n` días ("2026-12-21") */
@@ -364,6 +367,9 @@ export function createDemoData(): DemoDB {
     checklists: createChecklistDemoData(),
     budgetTabs: [],
     budgetChecklists: [],
+    workHours: [],
+    workRates: [],
+    workColors: [],
   };
 }
 

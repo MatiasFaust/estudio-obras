@@ -87,6 +87,9 @@ const excelDay = (iso) => String(Date.parse(`${iso}T00:00:00Z`) / 86400000 + 255
     d.budgetChecklists.push({ id: 'l1', budget_id: 'b2', tab_id: 't1', title: 'Intendencia', items: [item('i1', 'Planos', true), item('i2', 'Plano firmado', false, true), item('i3', 'Timbre')], created_by: null, created_at: at, updated_at: at });
     d.zoneRules.push({ zone_key: 'ZUC', fos: '80 %', fot: '', height: '9 m', front_setback: '', side_setback: '', rear_setback: '', min_lot: '', uses: '', notes: '', updated_by: null, created_at: at, updated_at: at });
     d.parcelNotes.push({ id: 'n1', parcel_key: 'I-AA-3305', body: 'Nota del padrón', author_id: 'demo-admin', created_at: at, updated_at: at });
+    d.workRates.push({ person: 'Laura Méndez', hourly_cost: 800, currency: 'UYU', updated_at: at });
+    d.workColors.push({ budget_id: 'b2', color: 'azul', updated_at: at });
+    d.workHours.push({ id: 'w1', person: 'Laura Méndez', work_date: '2026-12-21', start_min: 540, end_min: 690, budget_id: 'b2', title: '2120', hourly_cost: 800, currency: 'UYU', notes: 'Plantas', created_by: null, created_at: at, updated_at: at });
     // Más de 1000 filas en una tabla
     for (let i = 0; i < 1500; i++) d.activity.push({ ...d.activity[0], id: 100000 + i, summary: `Movimiento ${i}` });
     localStorage.setItem('estudio-demo-db-v1', JSON.stringify(d));
@@ -112,6 +115,7 @@ const excelDay = (iso) => String(Date.parse(`${iso}T00:00:00Z`) / 86400000 + 255
     profiles: before.profiles, clients: before.clients, projects: before.projects, project_members: before.members, project_stages: before.stages,
     notes: before.notes, project_finances: before.finances, budget_settings: [before.budgetSettings], budgets: before.budgets, budget_tabs: before.budgetTabs,
     budget_checklists: before.budgetChecklists, payments: before.payments, permit_files: before.permitFiles, permit_file_moves: before.permitFileMoves,
+    work_rates: before.workRates, work_colors: before.workColors, work_hours: before.workHours,
     zone_rules: before.zoneRules, parcel_notes: before.parcelNotes, checklists: before.checklists, activity_log: before.activity,
     dev_properties: before.devProperties, dev_tenants: before.devTenants, dev_leases: before.devLeases, dev_rent_payments: before.devPayments,
   };
@@ -135,6 +139,8 @@ const excelDay = (iso) => String(Date.parse(`${iso}T00:00:00Z`) / 86400000 + 255
   const e2 = table('Expedientes').find((r) => r.Expediente === '21/0050/2025');
   check(e2?.Tarea === 'Inspección final' && e2.Movimiento === excelDay(before.permitFiles.find((f) => f.id === 'e2').moved_on), `hoja Expedientes: tarea y último movimiento (${JSON.stringify(e2)})`);
   check(table('Pagos').length === before.payments.length && table('Pagos').every((r) => r.Concepto && Number(r.Monto) > 0 && Number(r.Fecha) > 40000), `hoja Pagos: ${table('Pagos').length} pagos con fecha y monto`);
+  const h1 = table('Horas de trabajo')[0];
+  check(h1?.Persona === 'Laura Méndez' && h1.Desde === '9:00' && h1.Hasta === '11:30' && h1.Horas === '2.5' && h1.Trabajo.startsWith('2120 · Ñandú') && h1.Costo === '2000', `hoja Horas de trabajo: horario, presupuesto y costo (${JSON.stringify(h1)})`);
   check(sheets.Resumen.some((r) => r.join(' ') === `Clientes ${before.clients.length} filas`), 'la hoja Resumen dice cuántas filas hay de cada cosa');
 
   // Una copia vieja: el aviso cambia

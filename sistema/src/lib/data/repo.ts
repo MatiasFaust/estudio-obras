@@ -1,7 +1,8 @@
 import type {
   Activity, Budget, BudgetChecklist, BudgetChecklistInput, BudgetInput, BudgetSettings, BudgetSettingsInput, BudgetTab, Checklist, ChecklistInput, Client, ClientInput, DevLease, DevLeaseInput, DevProperty,
   DevPropertyInput, DevRentPayment, DevRentPaymentInput, DevTenant, DevTenantInput, Finance, FinanceInput, Note, NoteInput, ParcelNote, Payment, PaymentInput,
-  PermitFile, PermitFileInput, PermitFileMove, Profile, Project, ProjectInput, Stage, StageInput, ZoneRules, ZoneRulesInput,
+  PermitFile, PermitFileInput, PermitFileMove, Profile, Project, ProjectInput, Stage, StageInput, WorkBlock, WorkBlockInput, WorkColor, WorkRate,
+  WorkTotal, ZoneRules, ZoneRulesInput,
 } from "../types";
 import type { BackupRow, BackupTable } from "./backup-tables";
 
@@ -107,6 +108,20 @@ export interface Repo {
   createBudgetChecklist(input: BudgetChecklistInput): Promise<BudgetChecklist>;
   updateBudgetChecklist(id: string, input: Pick<BudgetChecklist, "title" | "items">): Promise<void>;
   deleteBudgetChecklist(id: string): Promise<void>;
+
+  // Horas de trabajo (solo administradores)
+  /** Las de todas las personas entre dos fechas, incluidas */
+  listWorkBlocks(from: string, to: string): Promise<WorkBlock[]>;
+  createWorkBlock(input: WorkBlockInput): Promise<WorkBlock>;
+  updateWorkBlock(id: string, input: WorkBlockInput): Promise<void>;
+  deleteWorkBlock(id: string): Promise<void>;
+  /** Conteo de siempre, por presupuesto y persona */
+  listWorkTotals(): Promise<WorkTotal[]>;
+  listWorkRates(): Promise<WorkRate[]>;
+  /** Lo toman también las horas de esa persona que todavía no tenían costo; las demás no cambian */
+  saveWorkRate(input: Omit<WorkRate, "updated_at">): Promise<void>;
+  listWorkColors(): Promise<WorkColor[]>;
+  setWorkColor(budgetId: string, color: string): Promise<void>;
 
   // Documentos (check lists): el equipo las ve, crea y edita; borrarlas, solo administradores
   listChecklists(): Promise<Checklist[]>;

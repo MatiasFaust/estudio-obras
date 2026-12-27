@@ -403,6 +403,34 @@ check((await db.query(`select count(*)::int as n from dev_leases where id = '${l
 const seedCount = (await as(ADMIN, `select count(*)::int as n from projects where name like '%(DEMO)%'`)).rows[0].n;
 check(seedCount > 0, `seed: ${seedCount} obras ficticias marcadas (DEMO)`);
 
+// --- Horas de trabajo: solo administradores, sin pisarse, con su costo y su conteo
+const wb = (await db.query('select id, number, client_name from budgets order by id limit 1')).rows[0];
+const hours = (person, from, to, extra = {}) => as(ADMIN, 'insert into work_hours (person, work_date, start_min, end_min, budget_id, title, hourly_cost, currency) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, created_by',
+  [person, extra.day ?? '2026-12-21', from, to, extra.budget === undefined ? wb.id : extra.budget, extra.title ?? 'Presupuesto', extra.cost ?? null, extra.currency ?? 'UYU']);
+const tryHours = async (...a) => { try { await hours(...a); return ''; } catch (e) { return e.message; } };
+const h1 = (await hours('Laura', 540, 690, { cost: 800 })).rows[0];
+check(h1.created_by === ADMIN, 'horas: el administrador marca horas en un presupuesto');
+check((await tryHours('Laura', 660, 720)) === 'Ya hay horas marcadas en ese horario.', 'horas: una persona no puede tener dos cosas a la misma hora');
+check((await tryHours('Laura', 690, 720, { cost: 800 })) === '' && (await tryHours('Diego', 540, 600, { cost: 1000.5 })) === '', 'horas: una detrás de la otra sí, y otra persona a la misma hora también');
+check(!!(await fails_(ADMIN, `update work_hours set end_min = 705 where id = '${h1.id}'`)) && !(await fails_(ADMIN, `update work_hours set start_min = 525 where id = '${h1.id}'`)), 'horas: al cambiar el horario tampoco se pisan (y no choca con sí misma)');
+check(!!(await tryHours('Laura', 607, 660, { day: '2026-12-22' })) && !!(await tryHours('Laura', 600, 600, { day: '2026-12-22' })) && !!(await tryHours('Laura', 1380, 1455, { day: '2026-12-22' })) && !!(await tryHours(' ', 600, 660, { day: '2026-12-22' })), 'horas: de a cuartos de hora, dentro del día y con persona');
+await hours('Laura', 600, 645, { day: '2026-12-22' });
+await hours('Laura', 700 - 40, 720, { day: '2026-12-22', budget: null, title: 'Reunión', cost: 20, currency: 'USD' });
+const totalsOf = async () => (await as(ADMIN, "select person, currency, minutes, cost::float8 as cost, minutes_without_cost as w, last_date::text as last from work_totals where budget_id is not null order by person")).rows;
+check(JSON.stringify(await totalsOf()) === JSON.stringify([{ person: 'Diego', currency: 'UYU', minutes: 60, cost: 1000.5, w: 0, last: '2026-12-21' }, { person: 'Laura', currency: 'UYU', minutes: 240, cost: 2600, w: 45, last: '2026-12-22' }]), `horas: conteo por presupuesto y persona (${JSON.stringify(await totalsOf())})`);
+await as(ADMIN, "insert into work_rates (person, hourly_cost) values ('Laura', 800) on conflict (person) do update set hourly_cost = excluded.hourly_cost");
+await as(ADMIN, `insert into work_colors (budget_id, color) values ('${wb.id}', 'azul') on conflict (budget_id) do update set color = excluded.color`);
+check(!!(await fails_(ADMIN, `update work_colors set color = '#ff0000' where budget_id = '${wb.id}'`)), 'horas: el color es uno de los nombres');
+for (const [who, name] of [[ARQ, 'arquitecto'], [COLAB, 'colaborador']]) {
+  const seen = (await as(who, 'select (select count(*) from work_hours)::int + (select count(*) from work_rates)::int + (select count(*) from work_colors)::int + (select count(*) from work_totals)::int as n')).rows[0].n;
+  check(seen === 0 && !!(await fails_(who, "insert into work_hours (person, work_date, start_min, end_min) values ('X', '2026-12-23', 540, 600)")), `horas: el ${name} no las ve ni las carga`);
+}
+await db.exec('begin');
+await db.exec(`delete from budgets where id = '${wb.id}'`);
+const leftHours = (await db.query("select count(*)::int as n, count(budget_id)::int as linked, min(title) as title from work_hours")).rows[0];
+check(leftHours.n === 5 && leftHours.linked === 0 && leftHours.title === 'Presupuesto' && (await db.query('select 1 from work_colors')).rows.length === 0, 'horas: al borrar el presupuesto las horas quedan, con su nombre');
+await db.exec('rollback');
+
 // --- Copia de seguridad: entran todas las tablas, y con ella se recupera todo, igual que estaba
 // Las tablas de la copia y su clave, leídas de src/lib/data/backup-tables.ts
 const BACKUP_TABLES = Object.fromEntries([...readFileSync(join(ROOT, '..', 'src', 'lib', 'data', 'backup-tables.ts'), 'utf8')

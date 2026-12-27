@@ -1,5 +1,5 @@
 import {
-  Banknote, Building2, ClipboardCheck, FolderOpen, Home, KeyRound, LayoutDashboard, Lightbulb, Map, Users, type LucideIcon,
+  Banknote, Building2, CalendarClock, ClipboardCheck, FolderOpen, Home, KeyRound, LayoutDashboard, Lightbulb, Map, Users, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -31,7 +31,7 @@ export { areaChosen, CHOOSE_AREA, markAreaChosen } from "@/lib/areas";
 export const areaOf = (pathname: string): Area =>
   pathname === "/desarrollo" || pathname.startsWith("/desarrollo/") ? "desarrollo" : "arquitectura";
 
-// En el orden que pidió el estudio: Panel, Presupuestos, Expedientes, Documentos, Obras (y su mapa), Clientes
+// En el orden que pidió el estudio: Panel, Presupuestos, Expedientes, Documentos, Obras (y su mapa), Clientes. Después, lo demás
 export const NAV: NavItem[] = [
   { href: "/", label: "Panel", icon: LayoutDashboard },
   { href: "/pagos", label: "Presupuestos", icon: Banknote, adminOnly: true },
@@ -40,6 +40,7 @@ export const NAV: NavItem[] = [
   { href: "/obras", label: "Obras", icon: Building2 },
   { href: "/mapa", label: "Mapa de obras", icon: Map },
   { href: "/clientes", label: "Clientes", icon: Users },
+  { href: "/horas", label: "Horas de trabajo", icon: CalendarClock, adminOnly: true },
   { href: "/ideas", label: "Ideas del estudio", icon: Lightbulb },
 ];
 

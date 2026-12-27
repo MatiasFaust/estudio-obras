@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { Field } from "@/components/common/field";
 import { SimpleSelect } from "@/components/common/simple-select";
 import { BudgetPayments, useDeleteBudgetText } from "@/components/budgets/budget-payments";
+import { BudgetHours } from "@/components/hours/budget-hours";
 import { budgetFileName, budgetPdfBlob, downloadBudgetPdf, previewBudgetPdf, printBudgetPdf } from "@/components/budgets/budget-pdf";
 import { BudgetTabs } from "@/components/budgets/budget-tabs";
 import { useSaveToDrive } from "@/components/budgets/drive-save";
@@ -71,6 +72,7 @@ function BudgetEditorPage() {
             </CardContent>
           </Card>
           <BudgetPayments budget={budget} project={projects.data?.find((p) => p.id === budget.project_id)} />
+          <BudgetHours budget={budget} />
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
@@ -370,6 +372,7 @@ function BudgetForm({
       </div>
 
       {budget && <BudgetPayments budget={budget} project={projects.find((p) => p.id === budget.project_id)} />}
+      {budget && <BudgetHours budget={budget} />}
 
       {budget && (
         <ConfirmDialog

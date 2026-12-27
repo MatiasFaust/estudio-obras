@@ -519,3 +519,53 @@ export interface BudgetChecklist {
 
 export type BudgetChecklistInput = Pick<BudgetChecklist, "budget_id" | "tab_id" | "title" | "items">;
 export type BudgetSettingsInput = Omit<BudgetSettings, "updated_at">;
+
+/** Horas de trabajo marcadas en el calendario: una persona, un día, de una hora a otra */
+export interface WorkBlock {
+  id: string;
+  /** Nombre como en Plantilla → Responsables */
+  person: string;
+  /** AAAA-MM-DD */
+  work_date: string;
+  /** Minutos desde las 0 h, de a cuartos de hora */
+  start_min: number;
+  end_min: number;
+  /** null: otra tarea, o el presupuesto se eliminó */
+  budget_id: string | null;
+  /** Qué era: el presupuesto como se llamaba al marcarlas, o la tarea escrita a mano */
+  title: string;
+  /** Lo que costaba la hora al marcarlas (null = sin costo puesto) */
+  hourly_cost: number | null;
+  currency: Currency;
+  notes: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export type WorkBlockInput = Omit<WorkBlock, "id" | "created_by" | "created_at" | "updated_at">;
+
+/** Costo por hora de una persona: vale para lo que se marque de ahí en más */
+export interface WorkRate {
+  person: string;
+  hourly_cost: number | null;
+  currency: Currency;
+  updated_at: string;
+}
+
+/** Color de un presupuesto en el calendario de horas */
+export interface WorkColor {
+  budget_id: string;
+  color: string;
+  updated_at: string;
+}
+
+/** Suma de todas las horas de una persona en un presupuesto (vista work_totals) */
+export interface WorkTotal {
+  budget_id: string | null;
+  person: string;
+  currency: Currency;
+  minutes: number;
+  cost: number;
+  minutes_without_cost: number;
+  last_date: string;
+}

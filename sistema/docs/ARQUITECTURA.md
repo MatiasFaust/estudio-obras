@@ -47,6 +47,7 @@ Sistema de gestión para un estudio de arquitectura de Paysandú, Uruguay.
 | Notas en obras accesibles e "Ideas del estudio" | ✔ | ✔ | ✔ |
 | Editar o borrar notas ajenas | ✔ | ✔ | Solo las propias |
 | Pestañas y tareas de los presupuestos | ✔ | — | — |
+| Horas de trabajo, su costo y su conteo | ✔ | — | — |
 | Documentos (check lists): ver, crear, editar, marcar e imprimir | ✔ | ✔ | — |
 | Eliminar check lists | ✔ | — | — |
 | Cambiar roles de usuarios | ✔ | — | — |
@@ -89,6 +90,13 @@ Implementado en la **Etapa 1**:
 - `budget_checklists`: check lists de un presupuesto; con `tab_id` vacío están en Tareas. Mismo formato de `items` que `checklists`. Se van con su pestaña o su presupuesto.
 - Pantalla: `components/budgets/budget-tabs.tsx` (título, pestañas, `?tab=`) y `budget-checklists.tsx` (listas que se guardan solas 0,7 s después del último cambio, de a una y en orden, y también al salir de la página). Los renglones son `components/documents/checklist-items.tsx`, compartidos con Documentos.
 - Ficha para imprimir: `print-tasks.tsx` junta los datos (presupuesto, cliente, obra, expediente, Catastro y zona) y `tasks-pdf.tsx` arma el PDF. La hoja membretada (`letterhead.tsx`) es la misma del presupuesto.
+
+**Horas de trabajo** (migración `20261226000002_horas.sql`):
+
+- `work_hours`: una persona (texto, como en `budget_settings.responsibles`), un día y un horario en minutos desde las 0 h, de a 15. Guarda el costo de la hora (`hourly_cost`, `currency`) y `title` (el presupuesto como se llamaba, o la tarea): si se borra el presupuesto queda sin vínculo. El trigger `work_hours_no_overlap` impide que una persona tenga dos cosas a la vez.
+- `work_rates`: costo por hora de cada persona. Al guardarlo (`Repo.saveWorkRate`) lo toman también sus horas sin costo; las demás no cambian. `work_colors`: el color de cada presupuesto (un nombre de `WORK_COLORS`).
+- `work_totals`: vista con la suma de todas las horas por presupuesto, persona y moneda. Usa los permisos de quien consulta (`security_invoker`).
+- Pantalla: `app/(app)/horas/page.tsx` y `components/hours/`: `work.ts` (colores, fechas y cuentas), `work-grid.tsx` (semana o día, se pinta arrastrando), `work-month.tsx`, `work-count.tsx` (conteo) y `budget-hours.tsx` (sección en cada presupuesto).
 
 **Documentos** (check lists, migración `20261216000001_documentos.sql`):
 
